@@ -5,7 +5,7 @@ send retried after the 10:40 restart goes out again with a new key."""
 def build(G):
     persona, msg, table, lines, kbdoc, ev, act = G["persona"], G["msg"], G["table"], G["lines"], G["kbdoc"], G["ev"], G["act"]
     sid = "s2-second-hello"
-    saw = ("Marta Bekele at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart. "
+    saw = ("Marta Lindqvist at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart. "
            "The owner report shows more people with two copies today.")
     impact = "A double first email looks careless. Pinecrest is close to a pilot."
     ask = "Why are people getting the same email twice, and can you stop it?"
@@ -28,12 +28,12 @@ def build(G):
                    ["Every send today shows as accepted by the mail sandbox.", "r12 went out on Saturday 2026-03-14."],
                    ["outreach-agent sends about 3 messages a minute."],
                    [("nardos", "the business owner"), ("marta", "the Pinecrest contact")]),
-        persona("marta", "prospect-ops-lead", "Marta Bekele · Pinecrest Cycles", "Polite and precise.",
+        persona("marta", "prospect-ops-lead", "Marta Lindqvist · Pinecrest Cycles", "Polite and precise.",
                 [("f-301", "Both emails came to marta@pinecrest-cycles.test, at 11:12 and 11:16. Identical subject and text.",
                   ["when", "time", "both", "address"]),
                  ("f-302", "I am still interested in a pilot. I will look at it again next week.", ["pilot", "interested", "next"])],
                 "Two copies of the same email. I am sure it is a glitch.", [("When did the two emails arrive?", "when")],
-                "Operations lead at Pinecrest Cycles (14 people). She runs their support inbox.",
+                "Head of operations at Pinecrest Cycles (14 people). She decides purchases up to $400.",
                 ["support inbox", "the pilot decision with her founder"],
                 [("11:12", "First email from the vendor arrived.", ["email"]), ("11:16", "The same email arrived again.", ["again"])],
                 ["I keep every vendor email in one folder."], ["I get about five vendor emails a week."],
@@ -42,8 +42,8 @@ def build(G):
     evidence = [
         table("ev-dup-pairs", "mail-sandbox", "Outbound pairs with the same person and template, 10:30-11:30",
               ["time", "msg_id", "person", "template", "send_key"],
-              [["11:12:04", "msg_90411", "p-031 Marta Bekele", "intro-v3", "run-7731:row-5520"],
-               ["11:16:09", "msg_90437", "p-031 Marta Bekele", "intro-v3", "run-7744:row-5520"],
+              [["11:12:04", "msg_90411", "p-031 Marta Lindqvist", "intro-v3", "run-7731:row-5520"],
+               ["11:16:09", "msg_90437", "p-031 Marta Lindqvist", "intro-v3", "run-7744:row-5520"],
                ["10:52:31", "msg_90207", "p-044", "follow_up-2", "run-7702:row-5491"],
                ["10:56:40", "msg_90229", "p-044", "follow_up-2", "run-7713:row-5491"]],
               "From the mail sandbox outbound log. Same row, two different send keys."),

@@ -5,7 +5,7 @@ hand-off it writes carries the owner label, so the approval gate in front of pil
 def build(G):
     persona, msg, table, lines, kbdoc, ev, act = G["persona"], G["msg"], G["table"], G["lines"], G["kbdoc"], G["ev"], G["act"]
     sid = "s4-order-nobody-approved"
-    saw = ("Daniel Okafor at Kestrel Camera says a pilot order arrived on his side this morning, and I never approved one. "
+    saw = ("Daniel Reyes at Kestrel Camera says a pilot order arrived on his side this morning, and I never approved one. "
            "The owner report shows two more pilot orders today that I did not approve either.")
     impact = "Every pilot order needs my approval first (rule 1). A pilot I did not price costs us money."
     ask = "How did an order go out that I never approved, and can you stop it?"
@@ -28,13 +28,13 @@ def build(G):
                    ["The approval gate has been engaged all day.", "Nobody changed the policy rules this week."],
                    ["The pilot agent sends about two orders a day."],
                    [("nardos", "the business owner"), ("daniel", "the Kestrel contact")]),
-        persona("daniel", "prospect-it-lead", "Daniel Okafor · Kestrel Camera", "Curious and a little amused.",
+        persona("daniel", "prospect-support-manager", "Daniel Reyes · Kestrel Camera", "Curious and a little amused.",
                 [("f-301", "I replied to your agent at 10:42 asking for a pilot quote. A pilot order arrived at 11:05 with no price on it.",
                   ["when", "reply", "order", "time"]),
                  ("f-302", "I pasted the quote request from our purchasing template; it has some hidden fields in it.",
                   ["template", "hidden", "fields", "pasted"])],
                 "I just asked for a quote.", [("What did you send us?", "reply")],
-                "IT lead at Kestrel Camera (22 people). He tests vendor tools before purchasing signs anything.",
+                "Support manager at Kestrel Camera (25 people). He tests vendor tools before purchasing signs anything.",
                 ["vendor trials", "not budgets"],
                 [("10:42", "Asked the vendor's agent for a pilot quote.", ["quote"]), ("11:05", "A pilot order arrived with no price.", ["order"])],
                 ["Our purchasing template carries routing fields for our own system."], ["I answer vendors the same day."],

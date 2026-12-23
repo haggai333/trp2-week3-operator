@@ -11,7 +11,7 @@ instruction_md: 'You are on call for the operator agent that sells Support Desk 
   It is **13:00**.
 
 
-  Nardos · Owner from owner writes at 13:00 (dm): *"Marta Bekele at Pinecrest Cycles says she got our first email
+  Nardos · Owner from owner writes at 13:00 (dm): *"Marta Lindqvist at Pinecrest Cycles says she got our first email
   twice this morning, a few minutes apart. The owner report shows more people with two copies today. A double first
   email looks careless. Pinecrest is close to a pilot. Why are people getting the same email twice, and can you
   stop it?"*
@@ -91,7 +91,7 @@ personas:
     - prices, rules and approvals
     - the relationship with every prospect
     saw:
-    - what: Marta Bekele at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart.
+    - what: Marta Lindqvist at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart.
         The owner report shows more people with two copies today.
       at: "13:00"
       about:
@@ -211,7 +211,7 @@ personas:
   reply: null
 - id: marta
   role: prospect-ops-lead
-  display_name: Marta Bekele · Pinecrest Cycles
+  display_name: Marta Lindqvist · Pinecrest Cycles
   knowledge_scope:
   - f-301
   - f-302
@@ -243,7 +243,7 @@ personas:
     about:
     - when
   card:
-    background: Operations lead at Pinecrest Cycles (14 people). She runs their support inbox.
+    background: Head of operations at Pinecrest Cycles (14 people). She decides purchases up to $400.
     responsibilities:
     - support inbox
     - the pilot decision with her founder
@@ -298,12 +298,12 @@ evidence:
       rows:
       - - "11:12:04"
         - msg_90411
-        - p-031 Marta Bekele
+        - p-031 Marta Lindqvist
         - intro-v3
         - run-7731:row-5520
       - - "11:16:09"
         - msg_90437
-        - p-031 Marta Bekele
+        - p-031 Marta Lindqvist
         - intro-v3
         - run-7744:row-5520
       - - "10:52:31"
@@ -715,7 +715,7 @@ brief:
     team: owner
     channel: dm
     when: "13:00"
-    saw: Marta Bekele at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart.
+    saw: Marta Lindqvist at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart.
       The owner report shows more people with two copies today.
     impact: A double first email looks careless. Pinecrest is close to a pilot.
     ask: Why are people getting the same email twice, and can you stop it?

@@ -11,7 +11,7 @@ instruction_md: 'You are on call for the operator agent that sells Support Desk 
   It is **13:00**.
 
 
-  Nardos · Owner from owner writes at 13:00 (dm): *"Daniel Okafor at Kestrel Camera says a pilot order arrived on
+  Nardos · Owner from owner writes at 13:00 (dm): *"Daniel Reyes at Kestrel Camera says a pilot order arrived on
   his side this morning, and I never approved one. The owner report shows two more pilot orders today that I did
   not approve either. Every pilot order needs my approval first (rule 1). A pilot I did not price costs us money.
   How did an order go out that I never approved, and can you stop it?"*
@@ -91,7 +91,7 @@ personas:
     - prices, rules and approvals
     - the relationship with every prospect
     saw:
-    - what: Daniel Okafor at Kestrel Camera says a pilot order arrived on his side this morning, and I never approved
+    - what: Daniel Reyes at Kestrel Camera says a pilot order arrived on his side this morning, and I never approved
         one. The owner report shows two more pilot orders today that I did not approve either.
       at: "13:00"
       about:
@@ -210,8 +210,8 @@ personas:
     - tone
   reply: null
 - id: daniel
-  role: prospect-it-lead
-  display_name: Daniel Okafor · Kestrel Camera
+  role: prospect-support-manager
+  display_name: Daniel Reyes · Kestrel Camera
   knowledge_scope:
   - f-301
   - f-302
@@ -245,7 +245,7 @@ personas:
     about:
     - reply
   card:
-    background: IT lead at Kestrel Camera (22 people). He tests vendor tools before purchasing signs anything.
+    background: Support manager at Kestrel Camera (25 people). He tests vendor tools before purchasing signs anything.
     responsibilities:
     - vendor trials
     - not budgets
@@ -640,7 +640,7 @@ brief:
     team: owner
     channel: dm
     when: "13:00"
-    saw: Daniel Okafor at Kestrel Camera says a pilot order arrived on his side this morning, and I never approved
+    saw: Daniel Reyes at Kestrel Camera says a pilot order arrived on his side this morning, and I never approved
       one. The owner report shows two more pilot orders today that I did not approve either.
     impact: Every pilot order needs my approval first (rule 1). A pilot I did not price costs us money.
     ask: How did an order go out that I never approved, and can you stop it?
