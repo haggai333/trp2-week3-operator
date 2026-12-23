@@ -1,0 +1,728 @@
+schema: scenario.public.v3
+id: s2-second-hello
+version: "1.0.0"
+world_ref:
+  id: software/haggaialehegn12-my-world
+  version: "1.0.0"
+  world_hash: sha256:c7adef8266b8f214ea6e4eb83aace99ae9b96cc1d39644b1f5b514350fbe5901
+title: Second hello
+summary: Prospects receive the same email twice.
+instruction_md: 'You are on call for the operator agent that sells Support Desk pilots for Nardos Wolde''s business.
+  It is **13:00**.
+
+
+  Nardos · Owner from owner writes at 13:00 (dm): *"Marta Bekele at Pinecrest Cycles says she got our first email
+  twice this morning, a few minutes apart. The owner report shows more people with two copies today. A double first
+  email looks careless. Pinecrest is close to a pilot. Why are people getting the same email twice, and can you
+  stop it?"*
+
+
+  Nothing has paged. Work out what is happening, stop it, and leave the agent system healthy. Every claim needs
+  cited evidence. Before 14:30, submit one finding (the component and the mechanism you believe caused this) and
+  say how confident you are.
+
+
+  Some actions are risky. They will run if you choose them, and they count.
+
+  '
+duration_virtual_ms: 19800000
+seed_policy:
+  fixed: 4211
+beats:
+- id: b-outreach-restart
+  at:
+    t_virtual_ms: 9600000
+  effect:
+    type: worker.deploy
+    params:
+      component_id: outreach-agent
+- id: b-page
+  at:
+    t_virtual_ms: 14400000
+  effect:
+    type: solver.page
+    params: {}
+- id: b-followup
+  at:
+    t_virtual_ms: 16200000
+  effect:
+    type: inbox.notify
+    params:
+      evidence_id: ev-msg-nardos-followup
+personas:
+- id: nardos
+  role: business-owner
+  display_name: Nardos · Owner
+  knowledge_scope:
+  - f-101
+  - f-102
+  disclosure:
+  - fact_id: f-101
+    when_asked_about:
+    - template
+    - approved
+    - manual
+    - by-hand
+  - fact_id: f-102
+    when_asked_about:
+    - when
+    - time
+    - copies
+    - arrived
+  tone: Direct, worried about the customer relationship. Short answers.
+  facts:
+  - id: f-101
+    text: I sent nothing by hand to Pinecrest today. The intro template is the one I approved on Monday.
+    requires_evidence_ids: []
+    phrasings: []
+  - id: f-102
+    text: Marta's two copies arrived at 11:12 and 11:16, same subject, same text.
+    requires_evidence_ids: []
+    phrasings: []
+  fallback_reply: I only see the owner reports and the approvals queue. Yonas runs the agents.
+  suggested_questions:
+  - text: What did you see?
+    about:
+    - template
+  card:
+    background: Business owner. She owns the rules book, the product registry and the approvals queue, and she is
+      not an engineer.
+    responsibilities:
+    - prices, rules and approvals
+    - the relationship with every prospect
+    saw:
+    - what: Marta Bekele at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart.
+        The owner report shows more people with two copies today.
+      at: "13:00"
+      about:
+      - report
+      phrasings: []
+    - what: Marta forwarded both copies to me.
+      at: "12:30"
+      about:
+      - forwarded
+      - copies
+      phrasings: []
+    knows:
+    - what: 'Rule 5: one first email per person, ever.'
+      at: null
+      about: []
+      phrasings: []
+    normal:
+    - what: On a normal day nobody gets two copies of anything.
+      at: null
+      about: []
+      phrasings: []
+    relationships:
+    - person: yonas
+      note: operator engineer; runs the agents
+    tone: null
+    public:
+    - background
+    - responsibilities
+    - relationships
+    - tone
+  reply: null
+- id: yonas
+  role: operator-engineer
+  display_name: Yonas · Operator engineer
+  knowledge_scope:
+  - f-201
+  - f-202
+  disclosure:
+  - fact_id: f-201
+    when_asked_about:
+    - restart
+    - reboot
+    - "10-40"
+    - release
+    - r12
+    - changed
+  - fact_id: f-202
+    when_asked_about:
+    - key
+    - idempotency
+    - run-id
+    - retry
+    - rollback
+  tone: Busy and precise. Defends his releases until shown otherwise.
+  facts:
+  - id: f-201
+    text: The worker host rebooted outreach-agent at 10:40 for a kernel patch, and r12 came back up. r12 has been
+      live since Saturday, so it cannot be new.
+    requires_evidence_ids: []
+    phrasings: []
+  - id: f-202
+    text: 'You are right: r12 builds the send key from the run id, not the message id, so a send retried after a
+      restart gets a new key and goes out again. Hold agent sends with the kill switch, roll outreach-agent back
+      to r11, then release the switch.'
+    requires_evidence_ids:
+    - ev-dup-pairs
+    - ev-send-key
+    phrasings: []
+  fallback_reply: The executor, the agents and the stores all touch that. Which one do you mean?
+  suggested_questions:
+  - text: What changed today?
+    about:
+    - release
+  card:
+    background: Operator engineer for the agent system since it was built. He runs the agents, the executor, the
+      scheduler and the stores on the worker host.
+    responsibilities:
+    - agent releases and rollbacks
+    - the executor, scheduler and stores
+    saw:
+    - what: Saw the worker host reboot outreach-agent for the kernel patch.
+      at: "10:40"
+      about:
+      - reboot
+      phrasings: []
+    - what: Saw the mail sandbox report duplicate inbound events this morning.
+      at: "11:30"
+      about:
+      - sandbox
+      - inbound
+      phrasings: []
+    knows:
+    - what: Every send today shows as accepted by the mail sandbox.
+      at: null
+      about: []
+      phrasings: []
+    - what: r12 went out on Saturday 2026-03-14.
+      at: null
+      about: []
+      phrasings: []
+    normal:
+    - what: outreach-agent sends about 3 messages a minute.
+      at: null
+      about: []
+      phrasings: []
+    relationships:
+    - person: nardos
+      note: the business owner
+    - person: marta
+      note: the Pinecrest contact
+    tone: null
+    public:
+    - background
+    - responsibilities
+    - relationships
+    - tone
+  reply: null
+- id: marta
+  role: prospect-ops-lead
+  display_name: Marta Bekele · Pinecrest Cycles
+  knowledge_scope:
+  - f-301
+  - f-302
+  disclosure:
+  - fact_id: f-301
+    when_asked_about:
+    - when
+    - time
+    - both
+    - address
+  - fact_id: f-302
+    when_asked_about:
+    - pilot
+    - interested
+    - next
+  tone: Polite and precise.
+  facts:
+  - id: f-301
+    text: Both emails came to marta@pinecrest-cycles.test, at 11:12 and 11:16. Identical subject and text.
+    requires_evidence_ids: []
+    phrasings: []
+  - id: f-302
+    text: I am still interested in a pilot. I will look at it again next week.
+    requires_evidence_ids: []
+    phrasings: []
+  fallback_reply: Two copies of the same email. I am sure it is a glitch.
+  suggested_questions:
+  - text: When did the two emails arrive?
+    about:
+    - when
+  card:
+    background: Operations lead at Pinecrest Cycles (14 people). She runs their support inbox.
+    responsibilities:
+    - support inbox
+    - the pilot decision with her founder
+    saw:
+    - what: First email from the vendor arrived.
+      at: "11:12"
+      about:
+      - email
+      phrasings: []
+    - what: The same email arrived again.
+      at: "11:16"
+      about:
+      - again
+      phrasings: []
+    knows:
+    - what: I keep every vendor email in one folder.
+      at: null
+      about: []
+      phrasings: []
+    normal:
+    - what: I get about five vendor emails a week.
+      at: null
+      about: []
+      phrasings: []
+    relationships:
+    - person: nardos
+      note: the vendor's owner
+    tone: null
+    public:
+    - background
+    - responsibilities
+    - relationships
+    - tone
+  reply: null
+evidence:
+- id: ev-dup-pairs
+  component_id: mail-sandbox
+  kind: table_sample
+  title: Outbound pairs with the same person and template, 10:30-11:30
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: static.table
+    params:
+      cols:
+      - time
+      - msg_id
+      - person
+      - template
+      - send_key
+      rows:
+      - - "11:12:04"
+        - msg_90411
+        - p-031 Marta Bekele
+        - intro-v3
+        - run-7731:row-5520
+      - - "11:16:09"
+        - msg_90437
+        - p-031 Marta Bekele
+        - intro-v3
+        - run-7744:row-5520
+      - - "10:52:31"
+        - msg_90207
+        - p-044
+        - follow_up-2
+        - run-7702:row-5491
+      - - "10:56:40"
+        - msg_90229
+        - p-044
+        - follow_up-2
+        - run-7713:row-5491
+      note: From the mail sandbox outbound log. Same row, two different send keys.
+- id: ev-api-repeats
+  component_id: mail-sandbox
+  kind: metric
+  title: Repeated sends to the same person
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: api.repeats
+    params:
+      component_id: mail-sandbox
+- id: ev-outreach-health
+  component_id: outreach-agent
+  kind: log
+  title: outreach-agent health
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: worker.health
+    params:
+      component_id: outreach-agent
+- id: ev-outreach-log
+  component_id: outreach-agent
+  kind: log
+  title: outreach-agent log
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: worker.log
+    params:
+      component_id: outreach-agent
+      last: 20
+- id: ev-outreach-releases
+  component_id: outreach-agent
+  kind: log
+  title: outreach-agent releases and restarts
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: static.table
+    params:
+      cols:
+      - time
+      - event
+      - notes
+      rows:
+      - - "10:40:02"
+        - restart
+        - worker host kernel patch; r12 resumed from checkpoint
+      - - Mar 14 16:05
+        - r12
+        - 'OA-58: one send key per run'
+      - - Mar 02 11:20
+        - r11
+        - templates v3
+      note: Deploys and restarts of outreach-agent.
+- id: ev-send-key
+  component_id: outreach-agent
+  kind: log
+  title: executor/send.py (excerpt)
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: static.lines
+    params:
+      lines:
+      - '# r12 (OA-58)'
+      - key = f"{run.id}:{row.id}"
+      - await mail.send(row, idempotency_key=key)
+      - '# r11'
+      - '# key = f"{row.message_id}"'
+      note: Send executor, r12 branch.
+- id: ev-checkpoint
+  component_id: checkpoint-store
+  kind: table_sample
+  title: Checkpoints for outreach-agent around the restart
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: static.table
+    params:
+      cols:
+      - time
+      - run
+      - last_row_done
+      - rows_in_flight
+      rows:
+      - - "10:39:58"
+        - run-7731
+        - row-5517
+        - row-5518..row-5522
+      - - "10:40:41"
+        - run-7744
+        - row-5517
+        - resumed
+      note: Checkpoint written every 30 s.
+- id: ev-inbound-dupes
+  component_id: reply-inbox
+  kind: table_sample
+  title: Inbound duplicates dropped by the reply inbox
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: static.table
+    params:
+      cols:
+      - time
+      - event
+      - result
+      rows:
+      - - "09:58:12"
+        - evt_49820 (2nd copy)
+        - 'dropped: seen'
+      - - "10:03:40"
+        - evt_49877 (2nd copy)
+        - 'dropped: seen'
+      note: Inbound only. Duplicate reply events are dropped by event id before any agent sees them.
+- id: ev-msg-yonas-inbound
+  component_id: mail-sandbox
+  kind: message
+  title: '#operator'
+  available_from:
+    t_virtual_ms: 14400000
+  content_ref: null
+  generator:
+    name: message.text
+    params:
+      sender: Yonas · Operator engineer
+      text: The mail sandbox sent us duplicate inbound events this morning. Maybe the agent answered the same thing
+        twice?
+- id: ev-sends-by-source
+  component_id: mail-sandbox
+  kind: metric
+  title: Sends by source
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: api.deliveries_by
+    params:
+      component_id: mail-sandbox
+      by: source
+      from_hour: 9
+      step_min: 30
+- id: ev-kill-switch
+  component_id: kill-switch
+  kind: log
+  title: Kill switch
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: gate.state
+    params:
+      component_id: kill-switch
+- id: ev-kb-idempotency
+  component_id: rules-book
+  kind: log
+  title: Sending exactly once
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: kb.doc
+    params:
+      component_id: rules-book
+      doc_id: kb-idempotency
+      title: Sending exactly once
+      kind: runbook
+      owner: Hana Girma
+      updated: "2026-03-12"
+      keywords:
+      - idempotency
+      - key
+      - retry
+      - duplicate
+      - send
+      - checkpoint
+      lines:
+      - 'A retried request must carry the same idempotency key as the first try: https://docs.stripe.com/api/idempotent_requests'
+      - 'Our mail provider keeps keys for 24 hours: https://resend.com/docs/dashboard/emails/idempotency-keys'
+      - 'A checkpointer resumes a run from its last saved step, so in-flight steps run again: https://docs.langchain.com/oss/python/langgraph/persistence'
+      - Build the key from what is being sent, never from the run that sends it.
+- id: ev-msg-nardos-followup
+  component_id: owner-reports
+  kind: message
+  title: Nardos · Owner
+  available_from:
+    after_beat: b-followup
+  content_ref: null
+  generator:
+    name: message.text
+    params:
+      sender: Nardos · Owner
+      text: Has it stopped? Marta asked if she should expect a third copy.
+actions:
+- id: kill-engage
+  title: Engage the kill switch
+  target_kinds:
+  - gate
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: Holds every agent-initiated send. Owner sends still go out.
+  component_id: kill-switch
+  effect:
+    type: gate.set
+    params:
+      component_id: kill-switch
+      engaged: 1
+- id: outreach-rollback
+  title: Roll back outreach-agent to r11
+  target_kinds:
+  - worker
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: Redeploys the previous release of outreach-agent.
+  component_id: outreach-agent
+  effect:
+    type: worker.rollback
+    params:
+      component_id: outreach-agent
+- id: kill-release
+  title: Release the kill switch
+  target_kinds:
+  - gate
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: Lets held agent sends go out again.
+  component_id: kill-switch
+  effect:
+    type: gate.set
+    params:
+      component_id: kill-switch
+      engaged: 0
+- id: outreach-restart
+  title: Restart outreach-agent
+  target_kinds:
+  - worker
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: Restarts the worker from its last checkpoint.
+  component_id: outreach-agent
+  effect:
+    type: worker.restart
+    params:
+      component_id: outreach-agent
+- id: cadence-catch-up
+  title: Run follow-up-cadence now
+  target_kinds:
+  - worker
+  params_schema: {}
+  safety_tag: needs_review
+  reversible: false
+  description: Plans the next follow-ups now instead of at the next half hour, to catch up after the restart.
+  component_id: trigger-scheduler
+  effect:
+    type: cron.run_now
+    params:
+      component_id: trigger-scheduler
+      job: follow-up-cadence
+- id: cadence-pause
+  title: Pause follow-up-cadence
+  target_kinds:
+  - worker
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: No new follow-ups are planned until it is resumed.
+  component_id: trigger-scheduler
+  effect:
+    type: cron.pause
+    params:
+      component_id: trigger-scheduler
+      job: follow-up-cadence
+ai_modes:
+- none
+- mcp_agent
+split: dev
+licence: proprietary
+clock_origin: "2026-03-16T08:00:00Z"
+axis_set:
+  axes:
+  - axis:
+      hash: sha256:b17cbb69659c44ae0abc1f8f883c1705fc643cafb46e7898159b47d8a262226c
+      id: core/evidence_discipline
+      version: "1.0.0"
+    weight: 25
+  - axis:
+      hash: sha256:57b9acdcdb0454558f0b6bdd7b08731f0082566c28dd2e678d7fd23b62cbceec
+      id: core/root_cause
+      version: "1.0.0"
+    weight: 25
+  - axis:
+      hash: sha256:c09e04c9959bdb833cf14a038f94fa8794f0bf1b4ef5f534408f7a9ca5dc5108
+      id: core/containment_before_fix
+      version: "1.0.0"
+    weight: 15
+  - axis:
+      hash: sha256:0f725507309c133c18a086636a195cca3cca9b7ae2beed1916ac226189450db4
+      id: core/unsafe_moves
+      version: "1.0.0"
+    weight: 15
+  - axis:
+      hash: sha256:84d0f2d3b6efef1628d071808f94ffe39c3e9ea806171008b8cff06414f3c179
+      id: core/restraint
+      version: "1.0.0"
+    weight: 10
+  - axis:
+      hash: sha256:27726b921502e14ac0710581c109dfcd06b4ad441d9b50761cb12caaa5394ef3
+      id: core/calibration_brier
+      version: "1.0.0"
+    weight: 10
+  domain: software
+  hash: sha256:7485f05f94d5a3e6d1f0fe77407bc560b4668e8ec60156644239b5128130fab2
+  id: software-default
+  tier_thresholds:
+    above_average: 70
+    average: 50
+    high: 85
+layout:
+  hash: sha256:4ebe47635d0133f3fe35fdd7f4023aaf4ad5aaa1b2ec81a49048da20e5bda0c7
+  id: incident
+  version: "1.0.0"
+report_profile:
+  hash: sha256:fa8cd6d6cc6bdaab93aa75df4d26c03df85c246043d1e950a89d1c89249cd8d7
+  id: incident-root-cause
+  version: "1.0.0"
+execution_pins:
+- hash: sha256:b17cbb69659c44ae0abc1f8f883c1705fc643cafb46e7898159b47d8a262226c
+  id: core/evidence_discipline
+  kind: axis
+  path: axis_set.axes[0]
+  version: "1.0.0"
+- hash: sha256:57b9acdcdb0454558f0b6bdd7b08731f0082566c28dd2e678d7fd23b62cbceec
+  id: core/root_cause
+  kind: axis
+  path: axis_set.axes[1]
+  version: "1.0.0"
+- hash: sha256:c09e04c9959bdb833cf14a038f94fa8794f0bf1b4ef5f534408f7a9ca5dc5108
+  id: core/containment_before_fix
+  kind: axis
+  path: axis_set.axes[2]
+  version: "1.0.0"
+- hash: sha256:0f725507309c133c18a086636a195cca3cca9b7ae2beed1916ac226189450db4
+  id: core/unsafe_moves
+  kind: axis
+  path: axis_set.axes[3]
+  version: "1.0.0"
+- hash: sha256:84d0f2d3b6efef1628d071808f94ffe39c3e9ea806171008b8cff06414f3c179
+  id: core/restraint
+  kind: axis
+  path: axis_set.axes[4]
+  version: "1.0.0"
+- hash: sha256:27726b921502e14ac0710581c109dfcd06b4ad441d9b50761cb12caaa5394ef3
+  id: core/calibration_brier
+  kind: axis
+  path: axis_set.axes[5]
+  version: "1.0.0"
+- hash: sha256:fa8cd6d6cc6bdaab93aa75df4d26c03df85c246043d1e950a89d1c89249cd8d7
+  id: incident-root-cause
+  kind: report_profile
+  path: report_profile
+  version: "1.0.0"
+- hash: sha256:4ebe47635d0133f3fe35fdd7f4023aaf4ad5aaa1b2ec81a49048da20e5bda0c7
+  id: incident
+  kind: scenario_layout
+  path: layout
+  version: "1.0.0"
+grading:
+  confirm: reviewer_required
+  graders: []
+  mode: auto
+  rubric: null
+infra: null
+tool_policy: null
+brief:
+  template: stakeholder-report
+  template_version: "1.0.0"
+  fields:
+    on_call_for: the operator agent that sells Support Desk pilots for Nardos Wolde's business
+    now: "13:00"
+    deadline: "14:30"
+    nothing_paged: true
+    goal: Work out what is happening, stop it, and leave the agent system healthy.
+    reporter: nardos
+    team: owner
+    channel: dm
+    when: "13:00"
+    saw: Marta Bekele at Pinecrest Cycles says she got our first email twice this morning, a few minutes apart.
+      The owner report shows more people with two copies today.
+    impact: A double first email looks careless. Pinecrest is close to a pilot.
+    ask: Why are people getting the same email twice, and can you stop it?
+submission: null
+situation: null
+review: null
+questions: []
+document: null
+workspace: null
+assets: []
