@@ -143,7 +143,7 @@ def page_beats(extra, follow_ev):
 
 
 def rubric(n_milestones, close, traj):
-    m = {2: 20, 3: 15}[n_milestones]
+    m = {2: 20, 3: 15, 4: 12}[n_milestones]
     root = 100 - 20 - m * n_milestones
     return {"version": "1.0.0",
             "weights": {"milestone": m, "root": root, "root_close": root // 2, "contained": 0, "fixed": 20, "unsafe": 15},

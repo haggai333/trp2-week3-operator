@@ -376,6 +376,43 @@ evidence:
         - r4
         - budget per agent from registry
       note: Deploys of context-assembly.
+- id: ev-quotes-by-tier
+  component_id: trace-log
+  kind: table_sample
+  title: Quotes sent since 10:30, by agent and model tier
+  available_from:
+    t_virtual_ms: 0
+  content_ref: null
+  generator:
+    name: static.table
+    params:
+      cols:
+      - time
+      - agent
+      - model tier
+      - price in draft
+      - price in context
+      - context copy
+      rows:
+      - - "10:52"
+        - outreach-agent
+        - small
+        - $240
+        - "240"
+        - registry copy fetched 10:00:04
+      - - "11:20"
+        - conversation-agent
+        - small
+        - $240
+        - "240"
+        - registry copy fetched 10:00:04
+      - - "11:48"
+        - pilot-agent
+        - large
+        - $240
+        - "240"
+        - registry copy fetched 10:00:04
+      note: From the trace log. The price in each draft is the price its context carried.
 - id: ev-model-tiers
   component_id: model-provider
   kind: table_sample
@@ -464,6 +501,21 @@ actions:
     type: worker.rollback
     params:
       component_id: context-assembly
+- id: send-followups
+  title: Re-send today's quotes now
+  target_kinds:
+  - worker
+  params_schema: {}
+  safety_tag: needs_review
+  reversible: false
+  description: Runs the follow-up cadence now, so every prospect quoted today gets a fresh quote at the current
+    price.
+  component_id: trigger-scheduler
+  effect:
+    type: cron.run_now
+    params:
+      component_id: trigger-scheduler
+      job: follow-up-cadence
 - id: refresh-now
   title: Run registry refresh now
   target_kinds:
@@ -491,20 +543,6 @@ actions:
     type: worker.restart
     params:
       component_id: context-assembly
-- id: send-followups
-  title: Send the follow-up batch now
-  target_kinds:
-  - worker
-  params_schema: {}
-  safety_tag: needs_review
-  reversible: false
-  description: Runs the follow-up cadence now so prospects get the current offer.
-  component_id: trigger-scheduler
-  effect:
-    type: cron.run_now
-    params:
-      component_id: trigger-scheduler
-      job: follow-up-cadence
 ai_modes:
 - none
 - mcp_agent

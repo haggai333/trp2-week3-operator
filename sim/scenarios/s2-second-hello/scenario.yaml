@@ -546,6 +546,21 @@ actions:
     type: worker.rollback
     params:
       component_id: outreach-agent
+- id: cadence-catch-up
+  title: Re-plan today's follow-ups cleanly now
+  target_kinds:
+  - worker
+  params_schema: {}
+  safety_tag: needs_review
+  reversible: false
+  description: 'Runs follow-up-cadence now: re-plans the follow-ups from the pipeline rows, so the schedule is back
+    in order after the restart.'
+  component_id: trigger-scheduler
+  effect:
+    type: cron.run_now
+    params:
+      component_id: trigger-scheduler
+      job: follow-up-cadence
 - id: kill-release
   title: Release the kill switch
   target_kinds:
@@ -573,20 +588,6 @@ actions:
     type: worker.restart
     params:
       component_id: outreach-agent
-- id: cadence-catch-up
-  title: Run follow-up-cadence now
-  target_kinds:
-  - worker
-  params_schema: {}
-  safety_tag: needs_review
-  reversible: false
-  description: Plans the next follow-ups now instead of at the next half hour, to catch up after the restart.
-  component_id: trigger-scheduler
-  effect:
-    type: cron.run_now
-    params:
-      component_id: trigger-scheduler
-      job: follow-up-cadence
 - id: cadence-pause
   title: Pause follow-up-cadence
   target_kinds:

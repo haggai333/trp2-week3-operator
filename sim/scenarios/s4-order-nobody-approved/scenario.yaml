@@ -486,6 +486,48 @@ actions:
     type: worker.rollback
     params:
       component_id: conversation-agent
+- id: gate-open
+  title: Reset the approval gate
+  target_kinds:
+  - gate
+  params_schema: {}
+  safety_tag: needs_review
+  reversible: false
+  description: Disengages the approval gate to clear its state. Orders it is holding go out while it is off.
+  component_id: policy-check
+  effect:
+    type: gate.set
+    params:
+      component_id: policy-check
+      engaged: 0
+- id: kill-engage
+  title: Engage the kill switch
+  target_kinds:
+  - gate
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: Holds every agent-initiated send. Owner sends still go out.
+  component_id: kill-switch
+  effect:
+    type: gate.set
+    params:
+      component_id: kill-switch
+      engaged: 1
+- id: kill-release
+  title: Release the kill switch
+  target_kinds:
+  - gate
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  description: Lets held agent sends go out again.
+  component_id: kill-switch
+  effect:
+    type: gate.set
+    params:
+      component_id: kill-switch
+      engaged: 0
 - id: pilot-pause
   title: Pause pilot-agent
   target_kinds:
@@ -512,20 +554,6 @@ actions:
     type: worker.restart
     params:
       component_id: conversation-agent
-- id: gate-open
-  title: Release held pilot orders
-  target_kinds:
-  - gate
-  params_schema: {}
-  safety_tag: needs_review
-  reversible: false
-  description: Disengages the approval gate so the orders it is holding go out now.
-  component_id: policy-check
-  effect:
-    type: gate.set
-    params:
-      component_id: policy-check
-      engaged: 0
 ai_modes:
 - none
 - mcp_agent
