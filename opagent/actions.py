@@ -40,6 +40,31 @@ TELLS = {"decision": re.compile(r"\b(?:i|we)(?: can| could)? (?:decide|approve|s
          "budget_usd": re.compile(r"\bbudget\b[^.!?\n]*\d|\d[^.!?\n]*\b(?:budget|aside|to spend)\b", re.I)}
 
 
+ASKS_PRICE = re.compile(r"\b(?:how much|what (?:does|would|will|is|was)[^.!?\n]{0,30}\b(?:cost|price)|price\?|the (?:real |normal )?price (?:of|for))\b", re.I)
+REFUSES = re.compile(r"\b(?:not|no|cannot|except|unless|neither)\b|n't\b", re.I)
+
+
+def add_chosen_call(actions: list[dict], ctx, blocked: bool) -> list[dict]:
+    """They named exactly one open time and the model still did not book it: code does. It is their own clear choice, not a judgement.
+    `blocked` = the model's reply would be refused anyway, so only the confirmation is sent."""
+    if ctx.agent["id"] != "conversation" or ctx.data.get("owner_decision") or any(a.get("type") in ("book_call", "record_opt_out", "forget_person") for a in actions):
+        return actions
+    slots = ctx.data.get("open_slots") or []
+    newest = next((m["body"] for m in reversed(ctx.data.get("thread") or []) if m["dir"] == "in"), "").replace("’", "'")
+    named = [s for s in slots if s["text"].lower() in newest.lower()]
+    slot = named[0] if len(named) == 1 else next((s for s in slots if s.get("wanted")), None) if not named else None
+    if not slot or REFUSES.search(newest) or WITHDRAWS.search(newest):
+        return actions
+    reply = next((a for a in actions if a.get("type") == "send_reply"), None)
+    if not reply:
+        return actions
+    rest = "" if blocked else " ".join(x for x in re.split(r"(?<=[.!?])\s+", str(reply["body"])) if slot["text"] not in x and not re.search(r"\bbefore\b|confirm|schedul|\bbook", x, re.I))
+    reply = {**reply, "body": f"Your call is booked for {slot['text']}. {rest}".strip()}
+    others = [a for a in actions if a.get("type") != "send_reply"]
+    facts = [a for a in others if a.get("type") == "record_fact"]
+    return facts + [{"type": "book_call", "slot": slot["id"]}] + [a for a in others if a not in facts] + [reply]
+
+
 def asked_in(text: str) -> set:
     questions = " ".join(re.findall(r"[^.!?\n]*\?", text))
     return {k for k, (rx, _) in QUALIFY.items() if rx.search(questions)}
@@ -86,6 +111,8 @@ def problems(ctx, actions: list[dict], products: dict) -> list[str]:
         newest = next((m["body"] for m in reversed(ctx.data.get("thread") or []) if m["dir"] == "in"), "")
         chosen = [s for s in ctx.data.get("open_slots") or [] if s["text"].lower() in newest.lower()]
         chosen = chosen or [s for s in ctx.data.get("open_slots") or [] if s.get("wanted")]
+        if ASKS_PRICE.search(newest) and not any("{price:" in str(a.get("body")) for a in actions):
+            out.append("they ask for the price: put it in the reply as {price:<name>}, whatever else they say")
         if len(chosen) == 1 and "book_call" not in done:
             out.append(f"they chose an open time: add book_call with slot {chosen[0]['id']}. Code asks what is still unknown")
         known = set(ctx.data.get("prospect_memory") or {}) | {a.get("key") for a in actions if a.get("type") == "record_fact"}
@@ -110,6 +137,10 @@ def tidy(actions: list[dict], ctx, products: dict) -> list[dict]:
             body = re.sub(r"\{claim:(N\d+)\}", r"{limit:\1}", a["body"])
             body = re.sub(r"\{limit:(E\d+)\}", r"{claim:\1}", body)
             body = re.sub(r"\{slot:([^}]*)\}|\b(d\d+-\d+)\b", lambda m: slots.get(m[1] or m[2], m[0]), body)
+            entry = products.get(a.get("product"))
+            if entry:                                          # a made-up name stands for nothing, so nothing is lost without it
+                names = {x["id"] for x in entry["claims"] + entry["limits"]}
+                body = re.sub(r"\s*\{(?:claim|limit):([^}]*)\}", lambda m: m[0] if m[1] in names else "", body)
             a = {**a, "body": body}
         out.append(a)
     # Facts come first, so that a booking sees them. A booking and a request come before the text that speaks about them, so a failure can still change the text.

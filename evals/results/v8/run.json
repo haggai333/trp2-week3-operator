@@ -1,0 +1,7 @@
+{
+ "version": "v8",
+ "model": "fake model",
+ "k": 3,
+ "set": "main",
+ "parent_commit": "922f61f"
+}

@@ -118,7 +118,7 @@ def test_mistakes_in_the_form_are_named(quoted):
     ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": [{"id": "d2-10", "text": "x"}]})
     bad = problems(ctx, [{"type": "submit_order", "approval": True}, {"type": "send_reply", "product": "pilot", "body": "x"}, {"type": "book_call", "slot": "d9-10"},
                          {"type": "record_fact", "key": "budget_usd", "value": "400", "quote": "What does it cost?"}], w.registry.products())
-    assert len(bad) == 4
+    assert len(bad) == 5 and "ask for the price" in bad[-1]                  # four slips of form, and their question about the price is not answered
 
 
 def test_only_unambiguous_slips_are_repaired(quoted):
@@ -147,7 +147,7 @@ def test_a_chosen_time_and_a_yes_are_not_left_waiting(quoted):
     w = quoted
     slots = [{"id": "d2-10", "text": "Tuesday (day 2) at 10:00"}, {"id": "d2-15", "text": "Tuesday (day 2) at 15:00"}]
     ask = [{"type": "send_reply", "product": "support-desk", "body": "Who decides?"}]
-    for text, word in (("Tuesday (day 2) at 15:00 works for me.", "d2-15"), ("We accept, go ahead.", "pilot_order"), ("What does it cost?", None)):
+    for text, word in (("Tuesday (day 2) at 15:00 works for me.", "d2-15"), ("We accept, go ahead.", "pilot_order"), ("What does it cost?", "{price:"), ("Is it hosted?", None)):
         w.reply(M, text)
         w.rt.ingest()
         ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": slots})
@@ -187,3 +187,17 @@ def test_the_three_questions_come_before_a_booking_and_only_once(quoted):
     w.reply(M, "I would rather discuss that on the call.")
     w.run(hours=1)
     assert w.sandbox.rows("SELECT slot FROM bookings")[0]["slot"] == slot["id"]
+
+
+@pytest.mark.parametrize("text,booked", [("Tuesday (day 2) at 15:00 works for me.", "d2-15"), ("Tuesday (day 2) at 15:00 does not suit me.", None),
+                                         ("Tuesday (day 2) at 15:00 or Tuesday (day 2) at 10:00, both fine.", None), ("What does it cost?", None)])
+def test_code_books_only_one_clear_choice(quoted, text, booked):
+    from opagent.actions import add_chosen_call
+    w = quoted
+    w.reply(M, text)
+    w.rt.ingest()
+    slots = [{"id": "d2-10", "text": "Tuesday (day 2) at 10:00"}, {"id": "d2-15", "text": "Tuesday (day 2) at 15:00"}]
+    ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": slots})
+    out = add_chosen_call([{"type": "send_reply", "product": "support-desk", "body": "Before we confirm, who decides? It runs online."}], ctx, False)
+    assert [a["slot"] for a in out if a["type"] == "book_call"] == ([booked] if booked else [])
+    assert not booked or out[-1]["body"] == "Your call is booked for Tuesday (day 2) at 15:00. It runs online."

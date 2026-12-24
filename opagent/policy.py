@@ -61,7 +61,7 @@ COMPLAINT = re.compile(r"\b(?:spam\w*|scam\w*|harass\w*|lawyer|legal action|repo
 WITHDRAWS = re.compile(r"\b(?:hold (?:off|on)|on hold|(?:do not|don't|not) (?:place|order|start|go ahead|proceed|yet)|not (?:just )?yet|chang(?:ed?|ing) (?:my|our) minds?|change of (?:heart|mind)|"
                        r"withdraw\w*|cancel\w*|call (?:it|this) off|second thoughts|no longer (?:want|need|interested)|pause|wait|reconsider\w*|back(?:ing)? out|against it)\b", re.I)
 # Any of these words shows that a text is English enough for the lists here. Without one, code cannot read it, so it does not guess.
-ENGLISH = re.compile(r"\b(?:the|is|are|you|your|we|our|it|to|of|for|this|that|what|how|do|does|did|i|my|and|please|can|have|yes|with|not|when|works?|at|good|thanks?|go|would|price|cost)\b", re.I)
+ENGLISH = re.compile(r"\b(?:the|is|are|you|your|we|our|it|to|of|for|this|that|what|how|do|does|did|i|my|and|please|can|have|yes|with|not|when|works?|at|good|thanks?|go|would|price|cost|tell|send|more|some|sounds?|now|just|so|will|us|any|about|who|why|has|be|but|if|let)\b", re.I)
 
 
 def unreadable(text: str) -> bool:
