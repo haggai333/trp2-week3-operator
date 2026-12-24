@@ -6,6 +6,6 @@ instructions: >-
   price only as {price:<name>}. If there is no evidence, say so and ask the owner. Send any discount,
   old price or pilot request to the approvals queue.
 tools: [send_reply, book_call, record_opt_out, forget_person, request_approval, record_commitment, record_fact, update_pipeline]
-context: [thread, prospect_memory, commitments, offer]
+context: [thread, owner_decision, prospect_memory, commitments, open_slots, offer]
 never_sees: [other threads, the order tool]
 context_budget_chars: 9000

@@ -1,0 +1,31 @@
+# The operator agent (10 Academy TRP2 Week 3)
+An agent system that finds small online shops, writes to them, answers with evidence, books calls and orders a pilot when the owner approves it.
+**Every company, person, price and message is simulated. No message leaves the local sandbox.**
+
+Status: v1, in progress. Gaps are listed in [CLAIMS.md](CLAIMS.md).
+
+## Start
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest -q                                  # tests; no key or network needed
+.venv/bin/python -m evals.run_evals --version v1               # eval cases, 3 trials each, fake model
+.venv/bin/python -m salesweek.run --out runs/try1              # a four-week sales week, fake model
+.venv/bin/python scripts/measure_kill_switch.py                # stop time of the kill switch
+.venv/bin/python scripts/secret_scan.py                        # before every push
+```
+`--model live` needs `GROQ_API_KEY` (Groq) and, as a fallback, `GEMINI_API_KEY` in `.env`. It has not been run yet.
+
+## Where things are
+| Path | What |
+|---|---|
+| `GOAL.md`, `OFFER.md`, `RULES.md`, `owner/script.yaml` | The goal, the offer, the owner's rules and the scripted owner |
+| `registries/` | Owner, products and agents, checked against schemas |
+| `opagent/` | The executor, context assembly, policy check, store, models |
+| `adapters/` | The interface to the outside, the local sandbox, and Sim Hours (not connected) |
+| `market/` | 30 simulated prospect teams and the rules by which they answer |
+| `evals/` | Cases, raw results per version, generated summary |
+| `sim/` | The interim world and scenarios |
+
+## Own parts and credits
+Written by Haggai Alehegn with Claude Code (Anthropic) as a coding assistant; see the commit trailers. No agent framework is used.
+Libraries: `httpx`, `jsonschema`, `PyYAML`, `python-dotenv`, `pytest`. Model providers for live runs: Groq and Google Gemini. Sim Hours is 10 Academy's platform.

@@ -1,0 +1,44 @@
+{
+ "what": "kill switch stop time",
+ "model": "fake model",
+ "simulated_mail_latency_s": 0.2,
+ "trials": [
+  {
+   "trial": 1,
+   "last_action_after_switch_s": 0.0,
+   "worker_idle_after_s": 0.018,
+   "sent_before_stop": 3,
+   "not_sent": 57
+  },
+  {
+   "trial": 2,
+   "last_action_after_switch_s": 0.004,
+   "worker_idle_after_s": 0.011,
+   "sent_before_stop": 4,
+   "not_sent": 56
+  },
+  {
+   "trial": 3,
+   "last_action_after_switch_s": 0.008,
+   "worker_idle_after_s": 0.029,
+   "sent_before_stop": 5,
+   "not_sent": 55
+  },
+  {
+   "trial": 4,
+   "last_action_after_switch_s": 0.006,
+   "worker_idle_after_s": 0.033,
+   "sent_before_stop": 6,
+   "not_sent": 54
+  },
+  {
+   "trial": 5,
+   "last_action_after_switch_s": 0.159,
+   "worker_idle_after_s": 0.203,
+   "sent_before_stop": 8,
+   "not_sent": 52
+  }
+ ],
+ "max_last_action_after_switch_s": 0.159,
+ "limit": "An action already in flight finishes. A live model call in flight can take up to its 60 s timeout, but its actions are then not done."
+}

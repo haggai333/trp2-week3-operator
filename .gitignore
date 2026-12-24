@@ -20,3 +20,10 @@ ENV/
 # Python
 __pycache__/
 *.py[cod]
+
+# Local runs
+/runs/
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
