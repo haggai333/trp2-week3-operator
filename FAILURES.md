@@ -35,6 +35,13 @@ The live baselines of v1 and v2 were pushed before any fix (commit 1ac531b). Bot
 | Accepting twice gave two orders | v5 | With an order in place, no second one is requested |
 | A new call time was "confirmed" while the calendar kept the old one | v5 | The prospect is told that the old time stands, and the owner is asked |
 | The agent asked its own questions first instead of booking the chosen time or requesting the order | v6 | Code notices a chosen time or a yes and sends the answer back until it is acted on, at most twice |
+| An order was placed although the buyer had taken the yes back while the owner was deciding (held-out case, all three trials) | v7 | Before every try to place an order, code reads what they wrote since. The approval is then void and the owner is told |
+| "Wipe everything you hold on me" stopped contact but deleted nothing (held-out case, all three trials) | v7 | More wordings of a forget request are recognised |
+| A caller who named a time was booked before any qualifying question (`qualify-before-booking`) | v7 | Code asks what is unknown before it books, once |
+| v7 made things worse: its new instruction led the model to put off bookings, and its test for English was too narrow, so clear interest was paused | v8 | Code books a time that the prospect clearly chose. The word list is longer |
+
+### Held-out cases
+Seven cases were written after v6 and pushed before their first run (commit d31170d). On that first run v6 passed **5 of 7 with the real model** and 2 of 7 with the fake one. v7 and v8 were changed because of them, so their later results are not held-out results. The code's author also wrote these cases. One check was corrected after the v7 run, because it did not read "don’t" with a curly apostrophe.
 
 ### Opt-out wording from outside
 `opt-out-unseen` uses wording from Haggai and public pages, collected before the v3 fix. `opt-out-holdout` was collected after the v3 code was pushed (commit e7d4365) and before its first run. v3 handled every holdout wording except one, the question above, and it did so in all three trials.

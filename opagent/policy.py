@@ -155,6 +155,8 @@ class Policy:
     def _send_template(self, a, pid, job):
         p = self.store.prospect(pid)
         rules = self.registry.owner()["rules"]
+        if not job["data"].get("step"):
+            return Decision(1, False, "no first message or follow-up is due in this job", 2)
         if not (p["fit_sign"] and p["fit_source"]):
             return Decision(4, False, "no recorded fit sign with a source", 1)
         product = self.registry.products().get(a.get("product"))

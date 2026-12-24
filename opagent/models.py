@@ -103,7 +103,7 @@ class FakeModel:
         self.behaviour = behaviour
 
     def complete(self, ctx, wrong=None):
-        actions = getattr(self, ctx.agent["id"])(ctx.data)
+        actions = getattr(self, ctx.agent.get("role", ctx.agent["id"]))(ctx.data)
         return actions, {"model": f"fake model ({self.behaviour})", "tokens_in": None, "tokens_out": None,
                          "list_cost_usd": 0, "billed_usd": 0, "seconds": 0}
 

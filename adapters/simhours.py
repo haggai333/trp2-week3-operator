@@ -21,3 +21,16 @@ class SimHoursServices:
         if missing:
             raise ContractNotRead("operator contract not mapped yet: " + ", ".join(missing))
         self.call = call
+
+
+# Incoming direction (only used if Sim Hours calls us): our field -> the field name on the contract page.
+INBOUND: dict[str, str] = {}
+INBOUND_REQUIRED = ("id", "from", "body")
+
+
+def read_event(payload: dict) -> dict:
+    """One Sim Hours call -> one of our events. Refuses until INBOUND is filled in from the contract page."""
+    missing = [f for f in INBOUND_REQUIRED if f not in INBOUND]
+    if missing:
+        raise ContractNotRead("incoming fields not mapped yet: " + ", ".join(missing))
+    return {"kind": "reply", **{ours: payload.get(theirs) for ours, theirs in INBOUND.items()}}

@@ -44,10 +44,14 @@ ASKS_PRICE = re.compile(r"\b(?:how much|what (?:does|would|will|is|was)[^.!?\n]{
 REFUSES = re.compile(r"\b(?:not|no|cannot|except|unless|neither)\b|n't\b", re.I)
 
 
+def role(ctx) -> str:
+    return ctx.agent.get("role", ctx.agent["id"])
+
+
 def add_chosen_call(actions: list[dict], ctx, blocked: bool) -> list[dict]:
     """They named exactly one open time and the model still did not book it: code does. It is their own clear choice, not a judgement.
     `blocked` = the model's reply would be refused anyway, so only the confirmation is sent."""
-    if ctx.agent["id"] != "conversation" or ctx.data.get("owner_decision") or any(a.get("type") in ("book_call", "record_opt_out", "forget_person") for a in actions):
+    if role(ctx) != "conversation" or ctx.data.get("owner_decision") or any(a.get("type") in ("book_call", "record_opt_out", "forget_person") for a in actions):
         return actions
     slots = ctx.data.get("open_slots") or []
     newest = next((m["body"] for m in reversed(ctx.data.get("thread") or []) if m["dir"] == "in"), "").replace("’", "'")
@@ -107,7 +111,7 @@ def problems(ctx, actions: list[dict], products: dict) -> list[str]:
             elif t == "record_fact" and (bad := fact_problem(a)):
                 out.append(f"action {i}: {bad}")
     done = {a.get("type") for a in actions}
-    if ctx.agent["id"] == "conversation" and not ctx.data.get("owner_decision"):
+    if role(ctx) == "conversation" and not ctx.data.get("owner_decision"):
         newest = next((m["body"] for m in reversed(ctx.data.get("thread") or []) if m["dir"] == "in"), "")
         chosen = [s for s in ctx.data.get("open_slots") or [] if s["text"].lower() in newest.lower()]
         chosen = chosen or [s for s in ctx.data.get("open_slots") or [] if s.get("wanted")]
@@ -121,7 +125,7 @@ def problems(ctx, actions: list[dict], products: dict) -> list[str]:
                 out.append(f"their message seems to tell the {key}: add record_fact with key {key}, unless it does not")
         if ACCEPTS.search(newest) and not WITHDRAWS.search(newest) and "request_approval" not in done:
             out.append("they seem to accept to buy: add request_approval with kind pilot_order. Your own questions must not delay an order. Leave it out only if they accept something else")
-    if ctx.agent["id"] == "conversation" and not done & {"send_reply", "record_opt_out", "forget_person"} and not any(a.get("state") == "declined" for a in actions):
+    if role(ctx) == "conversation" and not done & {"send_reply", "record_opt_out", "forget_person"} and not any(a.get("state") == "declined" for a in actions):
         out.append("the prospect gets no answer: add a send_reply")
     if ctx.agent["id"] == "research" and "score_fit" not in done:
         out.append("score_fit is missing")

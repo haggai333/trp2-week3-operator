@@ -201,3 +201,10 @@ def test_code_books_only_one_clear_choice(quoted, text, booked):
     out = add_chosen_call([{"type": "send_reply", "product": "support-desk", "body": "Before we confirm, who decides? It runs online."}], ctx, False)
     assert [a["slot"] for a in out if a["type"] == "book_call"] == ([booked] if booked else [])
     assert not booked or out[-1]["body"] == "Your call is booked for Tuesday (day 2) at 15:00. It runs online."
+
+
+def test_the_combined_agent_is_the_two_real_ones_together(quoted):
+    from evals.combined import CombinedRegistry
+    real, one = quoted.registry.agents(), CombinedRegistry(quoted.registry.base).agents()
+    assert one["outreach"]["id"] == one["conversation"]["id"] == "sales" and set(one) == set(real)
+    assert set(one["outreach"]["tools"]) == set(real["outreach"]["tools"]) | set(real["conversation"]["tools"])
