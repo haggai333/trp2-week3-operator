@@ -78,7 +78,7 @@ Gates that cap or zero marks [BRIEF]
 "BEFORE" gates - commit AND push first; the timestamp is the proof
 - [x] B1 Goal + measure, OFFER.md, RULES.md, owner's script: before the sales week (7558be1)
 - [ ] B2 Forecasts: before each campaign or follow-up plan; scored afterwards
-- [x] B3 Eval cases from the interim scenarios + baseline results of v1: before any fix (97d16f6, fake model)
+- [x] B3 Eval cases from the interim scenarios + baseline results of v1: before any fix (97d16f6 fake model, 1ac531b real model)
 - [x] B4 One-agent vs several-agents comparison plan: before running it (5c2a80a; not run yet)
 
 System [BRIEF]

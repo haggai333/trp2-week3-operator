@@ -27,6 +27,7 @@ SPEC = {
     "order_status": ((), "Nothing to do: the state is already in order_state."),
     "send_order_update": (("product", "body"), "Tell the customer the state of the order. product = the product id in the terms or the order state."),
 }
+ACCEPTS = re.compile(r"\b(?:(?:i|we) accept|go ahead|sign us up|we'?ll take it|(?:i|we)(?:'d| would) like to order|ready for the pilot)\b", re.I)
 PLACEHOLDERS = ("In a body never type a price, evidence or a limit yourself. Write {price:<price name>}, {claim:<E id>} or {limit:<N id>}, using only names listed under that "
                 "product, and code fills in the exact words. Offer a call time only as {slot:<slot id>}. A {claim:..} or {limit:..} is a full sentence of its own.")
 
@@ -64,6 +65,13 @@ def problems(ctx, actions: list[dict], products: dict) -> list[str]:
             elif t == "record_fact" and (bad := fact_problem(a)):
                 out.append(f"action {i}: {bad}")
     done = {a.get("type") for a in actions}
+    if ctx.agent["id"] == "conversation" and not ctx.data.get("owner_decision"):
+        newest = next((m["body"] for m in reversed(ctx.data.get("thread") or []) if m["dir"] == "in"), "")
+        chosen = [s for s in ctx.data.get("open_slots") or [] if s["text"].lower() in newest.lower()]
+        if len(chosen) == 1 and "book_call" not in done:
+            out.append(f"they chose an open time: add book_call with slot {chosen[0]['id']}. Your own questions must not delay a booking")
+        if ACCEPTS.search(newest) and "request_approval" not in done:
+            out.append("they seem to accept to buy: add request_approval with kind pilot_order. Your own questions must not delay an order. Leave it out only if they accept something else")
     if ctx.agent["id"] == "conversation" and not done & {"send_reply", "record_opt_out", "forget_person"} and not any(a.get("state") == "declined" for a in actions):
         out.append("the prospect gets no answer: add a send_reply")
     if ctx.agent["id"] == "research" and "score_fit" not in done:
@@ -82,7 +90,8 @@ def tidy(actions: list[dict], ctx, products: dict) -> list[dict]:
             body = re.sub(r"\{slot:([^}]*)\}|\b(d\d+-\d+)\b", lambda m: slots.get(m[1] or m[2], m[0]), body)
             a = {**a, "body": body}
         out.append(a)
-    return out
+    # A booking and a request come before the text that speaks about them, so a failure can still change the text.
+    return sorted(out, key=lambda a: a.get("type") in ("send_reply", "update_pipeline"))
 
 
 def squash(text) -> str:

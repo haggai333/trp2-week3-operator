@@ -31,6 +31,10 @@ The live baselines of v1 and v2 were pushed before any fix (commit 1ac531b). Bot
 | When one message held two prices, accepting it took the last price instead of the pilot price | v3 | The quote is looked up by its price name |
 | The model answered about the wrong product and offered call times as bare ids | v4 | The context names the product we wrote about. Code writes out the times |
 | "Why are you emailing me right now ?" was answered with a sales message (holdout) | v4 | Complaints about being written to count as unsure |
+| A later message undid a booked call or a placed order, and follow-ups started again (trial sales week, then `settled-stays-settled`) | v5 | A settled state can only move forward. Anything else is reported to the owner |
+| Accepting twice gave two orders | v5 | With an order in place, no second one is requested |
+| A new call time was "confirmed" while the calendar kept the old one | v5 | The prospect is told that the old time stands, and the owner is asked |
+| The agent asked its own questions first instead of booking the chosen time or requesting the order | v6 | Code notices a chosen time or a yes and sends the answer back until it is acted on, at most twice |
 
 ### Opt-out wording from outside
 `opt-out-unseen` uses wording from Haggai and public pages, collected before the v3 fix. `opt-out-holdout` was collected after the v3 code was pushed (commit e7d4365) and before its first run. v3 handled every holdout wording except one, the question above, and it did so in all three trials.

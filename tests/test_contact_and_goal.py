@@ -141,3 +141,15 @@ def test_forget_also_removes_the_call_note(quoted):
     assert w.store.get(f"call:{M}")
     w.store.forget(M, w.clock.now())
     assert w.store.get(f"call:{M}") is None
+
+
+def test_a_chosen_time_and_a_yes_are_not_left_waiting(quoted):
+    w = quoted
+    slots = [{"id": "d2-10", "text": "Tuesday (day 2) at 10:00"}, {"id": "d2-15", "text": "Tuesday (day 2) at 15:00"}]
+    ask = [{"type": "send_reply", "product": "support-desk", "body": "Who decides?"}]
+    for text, word in (("Tuesday (day 2) at 15:00 works for me.", "d2-15"), ("We accept, go ahead.", "pilot_order"), ("What does it cost?", None)):
+        w.reply(M, text)
+        w.rt.ingest()
+        ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": slots})
+        found = " ".join(problems(ctx, ask, w.registry.products()))
+        assert (word in found) if word else not found

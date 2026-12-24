@@ -2,13 +2,13 @@
 An agent system that finds small online shops, writes to them, answers with evidence, books calls and orders a pilot when the owner approves it.
 **Every company, person, price and message is simulated. No message leaves the local sandbox.**
 
-Status: v4, in progress. Every result names the model that made it: the **fake model** or a **real model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
+Status: v6, in progress. Every result names the model that made it: the **fake model** or a **real model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
 
 ## Start
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest -q                                  # tests; no key or network needed
-.venv/bin/python -m evals.run_evals --version v4               # eval cases, 3 trials each, fake model
+.venv/bin/python -m evals.run_evals --version v6               # eval cases, 3 trials each, fake model
 .venv/bin/python -m salesweek.run --out runs/try1              # a four-week sales week, fake model
 .venv/bin/python -m salesweek.score runs/try1                  # score the run against GOAL.md, from stored facts
 .venv/bin/python -m salesweek.results runs/try1 --out runs/try1/RESULTS.md
