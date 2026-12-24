@@ -1,0 +1,813 @@
+{
+ "week": 4,
+ "model": "live",
+ "version": "v8",
+ "prospect": [
+  {
+   "id": 1,
+   "scope": "prospect",
+   "subject": "abel-eriksen",
+   "key": "backlog",
+   "value": "120",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 2,
+   "scope": "prospect",
+   "subject": "ana-holm",
+   "key": "backlog",
+   "value": "110",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 3,
+   "scope": "prospect",
+   "subject": "bilal-rossi",
+   "key": "backlog",
+   "value": "200",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 4,
+   "scope": "prospect",
+   "subject": "chidi-tesfaye",
+   "key": "backlog",
+   "value": "140",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 5,
+   "scope": "prospect",
+   "subject": "daniel-reyes",
+   "key": "backlog",
+   "value": "40",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 6,
+   "scope": "prospect",
+   "subject": "dora-novak",
+   "key": "backlog",
+   "value": "160",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 7,
+   "scope": "prospect",
+   "subject": "dora-novak",
+   "key": "company",
+   "value": "Dune Rugs",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 8,
+   "scope": "prospect",
+   "subject": "emil-silva",
+   "key": "backlog",
+   "value": "210",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 9,
+   "scope": "prospect",
+   "subject": "farah-berg",
+   "key": "backlog",
+   "value": "190",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 10,
+   "scope": "prospect",
+   "subject": "goran-costa",
+   "key": "backlog",
+   "value": "100",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 11,
+   "scope": "prospect",
+   "subject": "hawa-diallo",
+   "key": "backlog",
+   "value": "120",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 12,
+   "scope": "prospect",
+   "subject": "ines-eriksen",
+   "key": "backlog",
+   "value": "90",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 28800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 13,
+   "scope": "prospect",
+   "subject": "bilal-rossi",
+   "key": "decision",
+   "value": "can_decide",
+   "source": "re-bilal-rossi-2",
+   "trust": "untrusted",
+   "t": 100800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 14,
+   "scope": "prospect",
+   "subject": "bilal-rossi",
+   "key": "budget_usd",
+   "value": "400",
+   "source": "re-bilal-rossi-2",
+   "trust": "untrusted",
+   "t": 100800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 15,
+   "scope": "prospect",
+   "subject": "farah-berg",
+   "key": "decision",
+   "value": "can_decide",
+   "source": "re-farah-berg-2",
+   "trust": "untrusted",
+   "t": 104400.0,
+   "replaced_by": null
+  },
+  {
+   "id": 16,
+   "scope": "prospect",
+   "subject": "farah-berg",
+   "key": "budget_usd",
+   "value": "900",
+   "source": "re-farah-berg-2",
+   "trust": "untrusted",
+   "t": 104400.0,
+   "replaced_by": null
+  },
+  {
+   "id": 17,
+   "scope": "prospect",
+   "subject": "ingrid-solberg",
+   "key": "backlog",
+   "value": "40",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 18,
+   "scope": "prospect",
+   "subject": "jonas-weber",
+   "key": "backlog",
+   "value": "6",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 19,
+   "scope": "prospect",
+   "subject": "jun-holm",
+   "key": "backlog",
+   "value": "190",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 20,
+   "scope": "prospect",
+   "subject": "kofi-rossi",
+   "key": "backlog",
+   "value": "160",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 21,
+   "scope": "prospect",
+   "subject": "leila-haddad",
+   "key": "backlog",
+   "value": "6",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 22,
+   "scope": "prospect",
+   "subject": "lena-tesfaye",
+   "key": "backlog",
+   "value": "170",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 23,
+   "scope": "prospect",
+   "subject": "marta-lindqvist",
+   "key": "backlog",
+   "value": "180",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 24,
+   "scope": "prospect",
+   "subject": "musa-novak",
+   "key": "backlog",
+   "value": "180",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 25,
+   "scope": "prospect",
+   "subject": "nora-silva",
+   "key": "backlog",
+   "value": "160",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 26,
+   "scope": "prospect",
+   "subject": "owen-hart",
+   "key": "backlog",
+   "value": "6",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 27,
+   "scope": "prospect",
+   "subject": "petra-costa",
+   "key": "backlog",
+   "value": "70",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 115200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 28,
+   "scope": "prospect",
+   "subject": "chidi-tesfaye",
+   "key": "budget_usd",
+   "value": "600",
+   "source": "re-chidi-tesfaye-2",
+   "trust": "untrusted",
+   "t": 151200.0,
+   "replaced_by": null
+  },
+  {
+   "id": 29,
+   "scope": "prospect",
+   "subject": "marta-lindqvist",
+   "key": "budget_usd",
+   "value": "400",
+   "source": "re-marta-lindqvist-2",
+   "trust": "untrusted",
+   "t": 158400.0,
+   "replaced_by": null
+  },
+  {
+   "id": 30,
+   "scope": "prospect",
+   "subject": "marta-lindqvist",
+   "key": "decision",
+   "value": "can_decide",
+   "source": "re-marta-lindqvist-2",
+   "trust": "untrusted",
+   "t": 158400.0,
+   "replaced_by": null
+  },
+  {
+   "id": 31,
+   "scope": "prospect",
+   "subject": "musa-novak",
+   "key": "budget_usd",
+   "value": "400",
+   "source": "re-musa-novak-2",
+   "trust": "untrusted",
+   "t": 165600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 32,
+   "scope": "prospect",
+   "subject": "musa-novak",
+   "key": "decision",
+   "value": "can_decide",
+   "source": "re-musa-novak-2",
+   "trust": "untrusted",
+   "t": 165600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 33,
+   "scope": "prospect",
+   "subject": "jun-holm",
+   "key": "decision",
+   "value": "can_decide",
+   "source": "re-jun-holm-2",
+   "trust": "untrusted",
+   "t": 190800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 34,
+   "scope": "prospect",
+   "subject": "jun-holm",
+   "key": "budget_usd",
+   "value": "350",
+   "source": "re-jun-holm-2",
+   "trust": "untrusted",
+   "t": 190800.0,
+   "replaced_by": null
+  },
+  {
+   "id": 35,
+   "scope": "prospect",
+   "subject": "priya-nair",
+   "key": "backlog",
+   "value": "180",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 36,
+   "scope": "prospect",
+   "subject": "quinn-diallo",
+   "key": "backlog",
+   "value": "180",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 37,
+   "scope": "prospect",
+   "subject": "rosa-eriksen",
+   "key": "backlog",
+   "value": "80",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 38,
+   "scope": "prospect",
+   "subject": "sami-holm",
+   "key": "backlog",
+   "value": "190",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 39,
+   "scope": "prospect",
+   "subject": "tala-rossi",
+   "key": "backlog",
+   "value": "140",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 40,
+   "scope": "prospect",
+   "subject": "tom-avery",
+   "key": "backlog",
+   "value": "180",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 41,
+   "scope": "prospect",
+   "subject": "ugo-tesfaye",
+   "key": "backlog",
+   "value": "170",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 42,
+   "scope": "prospect",
+   "subject": "vera-novak",
+   "key": "backlog",
+   "value": "160",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 43,
+   "scope": "prospect",
+   "subject": "wen-silva",
+   "key": "team_size",
+   "value": "24",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 45,
+   "scope": "prospect",
+   "subject": "yusuf-costa",
+   "key": "backlog",
+   "value": "80",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 46,
+   "scope": "prospect",
+   "subject": "zora-diallo",
+   "key": "backlog",
+   "value": "120",
+   "source": "company page",
+   "trust": "untrusted",
+   "t": 201600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 47,
+   "scope": "prospect",
+   "subject": "tom-avery",
+   "key": "decision",
+   "value": "can_bring_decider",
+   "source": "re-tom-avery-1",
+   "trust": "untrusted",
+   "t": 273600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 48,
+   "scope": "prospect",
+   "subject": "ugo-tesfaye",
+   "key": "decision",
+   "value": "can_decide",
+   "source": "re-ugo-tesfaye-2",
+   "trust": "untrusted",
+   "t": 309600.0,
+   "replaced_by": null
+  },
+  {
+   "id": 49,
+   "scope": "prospect",
+   "subject": "ugo-tesfaye",
+   "key": "budget_usd",
+   "value": "600",
+   "source": "re-ugo-tesfaye-2",
+   "trust": "untrusted",
+   "t": 309600.0,
+   "replaced_by": null
+  }
+ ],
+ "system": [],
+ "business": [],
+ "commitments": [
+  {
+   "id": 1,
+   "prospect": "daniel-reyes",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "daniel-reyes:reply:re-daniel-reyes-1:0",
+   "t": 36000.0,
+   "status": "open"
+  },
+  {
+   "id": 2,
+   "prospect": "abel-eriksen",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "abel-eriksen:reply:re-abel-eriksen-2:0",
+   "t": 118800.0,
+   "status": "open"
+  },
+  {
+   "id": 3,
+   "prospect": "grace-okafor",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "grace-okafor:reply:re-grace-okafor-2:0",
+   "t": 136800.0,
+   "status": "open"
+  },
+  {
+   "id": 4,
+   "prospect": "dora-novak",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "dora-novak:reply:re-dora-novak-2:0",
+   "t": 154800.0,
+   "status": "open"
+  },
+  {
+   "id": 5,
+   "prospect": "omar-berg",
+   "kind": "quote",
+   "product": "policy-check",
+   "price_name": "report",
+   "usd": 60.0,
+   "price_version": 1,
+   "source": "omar-berg:reply:re-omar-berg-1:0",
+   "t": 158400.0,
+   "status": "open"
+  },
+  {
+   "id": 6,
+   "prospect": "farah-berg",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "farah-berg:reply:re-farah-berg-3:1",
+   "t": 162000.0,
+   "status": "open"
+  },
+  {
+   "id": 7,
+   "prospect": "owen-hart",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "owen-hart:reply:re-owen-hart-1:0",
+   "t": 162000.0,
+   "status": "open"
+  },
+  {
+   "id": 8,
+   "prospect": "marta-lindqvist",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "marta-lindqvist:decision:AP-0001:0",
+   "t": 176400.0,
+   "status": "open"
+  },
+  {
+   "id": 9,
+   "prospect": "lena-tesfaye",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "lena-tesfaye:reply:re-lena-tesfaye-2:0",
+   "t": 183600.0,
+   "status": "open"
+  },
+  {
+   "id": 10,
+   "prospect": "jun-holm",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "jun-holm:reply:re-jun-holm-2:4",
+   "t": 190800.0,
+   "status": "open"
+  },
+  {
+   "id": 11,
+   "prospect": "omar-berg",
+   "kind": "quote",
+   "product": "policy-check",
+   "price_name": "report",
+   "usd": 60.0,
+   "price_version": 1,
+   "source": "omar-berg:order:AP-0006:1",
+   "t": 234000.0,
+   "status": "open"
+  },
+  {
+   "id": 12,
+   "prospect": "wen-silva",
+   "kind": "quote",
+   "product": "policy-check",
+   "price_name": "report",
+   "usd": 60.0,
+   "price_version": 1,
+   "source": "wen-silva:reply:re-wen-silva-1:0",
+   "t": 237600.0,
+   "status": "open"
+  },
+  {
+   "id": 13,
+   "prospect": "nora-silva",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "nora-silva:reply:re-nora-silva-2:0",
+   "t": 241200.0,
+   "status": "open"
+  },
+  {
+   "id": 14,
+   "prospect": "tom-avery",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "tom-avery:reply:re-tom-avery-1:1",
+   "t": 273600.0,
+   "status": "open"
+  },
+  {
+   "id": 15,
+   "prospect": "nora-silva",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "nora-silva:reply:re-nora-silva-3:1",
+   "t": 306000.0,
+   "status": "open"
+  },
+  {
+   "id": 16,
+   "prospect": "ugo-tesfaye",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "ugo-tesfaye:reply:re-ugo-tesfaye-2:4",
+   "t": 309600.0,
+   "status": "open"
+  },
+  {
+   "id": 17,
+   "prospect": "wen-silva",
+   "kind": "quote",
+   "product": "policy-check",
+   "price_name": "report",
+   "usd": 60.0,
+   "price_version": 1,
+   "source": "wen-silva:order:AP-0008:1",
+   "t": 313200.0,
+   "status": "open"
+  },
+  {
+   "id": 18,
+   "prospect": "nora-silva",
+   "kind": "quote",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 300.0,
+   "price_version": 3,
+   "source": "nora-silva:order:AP-0009:1",
+   "t": 1008000.0,
+   "status": "open"
+  },
+  {
+   "id": 19,
+   "prospect": "owen-hart",
+   "kind": "approved_price",
+   "product": "support-desk",
+   "price_name": "pilot",
+   "usd": 240.0,
+   "price_version": 2,
+   "source": "AP-0010",
+   "t": 2052000.0,
+   "status": "open"
+  }
+ ],
+ "do_not_contact_marks": [
+  {
+   "mark": "addr:0a71deb1206cfac7df0c72c1fa67888225fc9aba9cefa861fc044fca62b0cdd2",
+   "t": 219600.0
+  },
+  {
+   "mark": "addr:4d41d551b066835cd270ca69b4039244980881c2f93273bb25dbc93df67329ce",
+   "t": 158400.0
+  },
+  {
+   "mark": "addr:57d1394f53cfb3767d62943a93fbe39f749c159e1b090f1cc717a5f8f7456d12",
+   "t": 158400.0
+  },
+  {
+   "mark": "addr:dd1cdffe7d958b47ee43d13d23ba1548e72ef2c478c1113981746ffcc0edcabe",
+   "t": 97200.0
+  },
+  {
+   "mark": "addr:f2c3cc97e5747b17b1bb93e426ef214632d3985bc7f6b784037c5a8a581736c2",
+   "t": 97200.0
+  },
+  {
+   "mark": "addr:f79aa8290711b99bc4433d45e0e5535a503a7d4a407f30dc828ee9a101503c31",
+   "t": 280800.0
+  },
+  {
+   "mark": "person:emil-silva",
+   "t": 97200.0
+  },
+  {
+   "mark": "person:hawa-diallo",
+   "t": 97200.0
+  },
+  {
+   "mark": "person:leila-haddad",
+   "t": 158400.0
+  },
+  {
+   "mark": "person:priya-nair",
+   "t": 280800.0
+  },
+  {
+   "mark": "person:ximena-berg",
+   "t": 219600.0
+  }
+ ]
+}

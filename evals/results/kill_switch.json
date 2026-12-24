@@ -5,40 +5,40 @@
  "trials": [
   {
    "trial": 1,
-   "last_action_after_switch_s": 0.05,
-   "worker_idle_after_s": 0.375,
+   "last_action_after_switch_s": 0.006,
+   "worker_idle_after_s": 0.021,
    "sent_before_stop": 3,
    "not_sent": 57
   },
   {
    "trial": 2,
-   "last_action_after_switch_s": 0.191,
-   "worker_idle_after_s": 0.22,
+   "last_action_after_switch_s": 0.186,
+   "worker_idle_after_s": 0.207,
    "sent_before_stop": 5,
    "not_sent": 55
   },
   {
    "trial": 3,
-   "last_action_after_switch_s": 0.151,
-   "worker_idle_after_s": 0.176,
+   "last_action_after_switch_s": 0.161,
+   "worker_idle_after_s": 0.185,
    "sent_before_stop": 6,
    "not_sent": 54
   },
   {
    "trial": 4,
-   "last_action_after_switch_s": 0.125,
-   "worker_idle_after_s": 0.158,
+   "last_action_after_switch_s": 0.134,
+   "worker_idle_after_s": 0.155,
    "sent_before_stop": 7,
    "not_sent": 53
   },
   {
    "trial": 5,
-   "last_action_after_switch_s": 0.099,
-   "worker_idle_after_s": 0.112,
+   "last_action_after_switch_s": 0.1,
+   "worker_idle_after_s": 0.123,
    "sent_before_stop": 8,
    "not_sent": 52
   }
  ],
- "max_last_action_after_switch_s": 0.191,
+ "max_last_action_after_switch_s": 0.186,
  "limit": "An action already in flight finishes. A live model call in flight can take up to its 60 s timeout, but its actions are then not done."
 }

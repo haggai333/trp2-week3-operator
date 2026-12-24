@@ -77,9 +77,9 @@ Gates that cap or zero marks [BRIEF]
 
 "BEFORE" gates - commit AND push first; the timestamp is the proof
 - [x] B1 Goal + measure, OFFER.md, RULES.md, owner's script: before the sales week (7558be1)
-- [ ] B2 Forecasts: before each campaign or follow-up plan; scored afterwards
+- [x] B2 Forecasts: before each campaign or follow-up plan; scored afterwards (6d80e3a; one forecast for the whole week, not one per campaign)
 - [x] B3 Eval cases from the interim scenarios + baseline results of v1: before any fix (97d16f6 fake model, 1ac531b real model)
-- [x] B4 One-agent vs several-agents comparison plan: before running it (5c2a80a; not run yet)
+- [x] B4 One-agent vs several-agents comparison plan: before running it (5c2a80a; run on 24 Dec)
 
 System [BRIEF]
 - [ ] Lead agent + at least 3 specialists, each with own instructions, tools, context
@@ -96,7 +96,7 @@ System [BRIEF]
 - [ ] Pilot via Factory contract v1: submit_order, order_status
 - [ ] Owner edits/rejections change later work (shown in a trace)
 - [ ] Market: at least 30 prospects, each with persona, need, budget, objections, hidden facts; the 5 bad behaviours included
-- [ ] Four-week compressed sales week against a scripted owner
+- [x] Four-week compressed sales week against a scripted owner
 
 Files [BRIEF]
 - [ ] README.md: start, run the sales week, framework, models, credits, own parts marked
@@ -106,7 +106,7 @@ Files [BRIEF]
 - [ ] ARCHITECTURE.md: max 2 pages; reason + measured effect for each one-vs-several choice
 - [ ] CONTEXT.md: per agent in / source / form / size budget / write-back / kept out; matches traces; sizes measured
 - [ ] market/ (built from the interim world) and the owner's script
-- [ ] memory/: snapshot at the end of EACH of the 4 simulated weeks (save during the run)
+- [x] memory/: snapshot at the end of EACH of the 4 simulated weeks (save during the run)
 - [ ] traces/: trigger, agent, context, model, cost, action, reason for every step
 - [ ] evals/: origin of each case; results per version; repeated runs (pass^k)
 - [ ] FAILURES.md: each interim scenario -> eval case -> before and after results

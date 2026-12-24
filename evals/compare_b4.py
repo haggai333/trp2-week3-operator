@@ -97,6 +97,7 @@ def main():
     out += ["## Limits", "- Three trials per case are few. A difference of one case is weak evidence.",
             "- The cases, the instructions and the code were tuned on the separate version. That favours it.",
             "- The plan spoke of v1. Both versions ran on v8, because v1 did not work with a real model.",
+            "- An answer that was sent back for a discount may only have named the percentage while declining it. Its text is not kept, so it is counted for both versions.",
             "- The prospect card counts as outside text, because it holds the name and the fit sign from the company's page.", ""]
     (RES / "one-vs-several.md").write_text("\n".join(out))
     print("\n".join(out))
