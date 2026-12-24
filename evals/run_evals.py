@@ -10,10 +10,13 @@ from opagent.models import BEHAVIOURS, FakeModel, LiveModel
 from opagent.registry import ROOT
 
 from .cases import CASES, Checks
+from .holdout_cases import HOLDOUT
+
+ALL = CASES | HOLDOUT
 
 
 def trial(case, k, version, model, out):
-    fn, origin = CASES[case]
+    fn, origin = ALL[case]
     name = BEHAVIOURS[k] if model == "fake" else f"repeat {k + 1}"
     checks, error = Checks(), None
     with tempfile.TemporaryDirectory() as d:
@@ -42,19 +45,22 @@ def main():
     ap.add_argument("--version", required=True)
     ap.add_argument("--model", choices=("fake", "live"), default="fake")
     ap.add_argument("--k", type=int, default=3)
-    ap.add_argument("--case", choices=CASES)
+    ap.add_argument("--case", choices=ALL)
+    ap.add_argument("--set", choices=("main", "holdout"), default="main")
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
     if a.model == "fake" and a.k > len(BEHAVIOURS):
         ap.error("the fake model has 3 behaviours, so k is at most 3")
     out = a.out or ROOT / "evals" / "results" / (a.version if a.model == "fake" else f"{a.version}-live")
+    if a.set == "holdout" and not a.out:
+        out = out.with_name(out.name + "-holdout")
     out.mkdir(parents=True, exist_ok=True)
-    todo = [(c, k) for c in ([a.case] if a.case else CASES) for k in range(a.k)]
+    todo = [(c, k) for c in ([a.case] if a.case else HOLDOUT if a.set == "holdout" else CASES) for k in range(a.k)]
     with ProcessPoolExecutor(3 if a.model == "fake" else 10) as ex:
         for f in [ex.submit(trial, c, k, a.version, a.model, out) for c, k in todo]:
             f.result()
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    (out / "run.json").write_text(json.dumps({"version": a.version, "model": "fake model" if a.model == "fake" else "real model", "k": a.k, "parent_commit": commit}, indent=1) + "\n")
+    (out / "run.json").write_text(json.dumps({"version": a.version, "model": "fake model" if a.model == "fake" else "real model", "k": a.k, "set": a.set, "parent_commit": commit}, indent=1) + "\n")
     if not a.out:
         from .summarize import main as summarize
         summarize()
