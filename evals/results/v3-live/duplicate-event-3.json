@@ -1,0 +1,221 @@
+{
+ "case": "duplicate-event",
+ "origin": "the brief: duplicate events, service failures",
+ "trial": 3,
+ "variant": "repeat 3",
+ "model": "real model: groq/openai/gpt-oss-120b, openrouter/openai/gpt-oss-120b",
+ "version": "v3",
+ "passed": true,
+ "error": null,
+ "model_calls": 13,
+ "context_chars": 26326,
+ "tokens_in": 11923,
+ "tokens_out": 6056,
+ "list_cost_usd": 0.003486,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "Current pipeline has only 2 prospects, far below the target of 30 prospects needed to achieve 6 qualified calls and 2 paid pilots in 4 weeks. Additional prospect generation is required."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 40,
+     "quote": "We get 40 tickets a week and replies are slow."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.8,
+     "quote": "We get 40 tickets a week and replies are slow.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 180,
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.8,
+     "quote": "We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E2"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E2"
+    }
+   ]
+  },
+  {
+   "job": "reply:same-event",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 180,
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "The pilot support desk costs {price:pilot}. Subsequent policy changes are {price:change} each. Who decides on this purchase, and what budget do you have for it?"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Great, we will proceed. Who is the decision maker for this purchase, and what budget have you allocated?"
+    },
+    {
+     "type": "request_approval",
+     "kind": "pilot_order",
+     "product": "support-desk",
+     "detail": "prospect accepted pilot order"
+    }
+   ]
+  },
+  {
+   "job": "order:AP-0001",
+   "actions": [
+    {
+     "type": "submit_order",
+     "approval": "AP-0001"
+    },
+    {
+     "type": "send_order_update",
+     "product": "support-desk",
+     "body": "Your order for support-desk has been placed. {price:pilot}"
+    }
+   ]
+  },
+  {
+   "job": "track:order-AP-0001:3",
+   "actions": [
+    {
+     "type": "send_order_update",
+     "product": "support-desk",
+     "body": "Your order is now delivered."
+    }
+   ]
+  },
+  {
+   "job": "plan:5",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "grace-okafor",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "report_risk",
+     "text": "With only one prospect currently in the pipeline (grace-okafor) and a goal of 30 prospects, 6 qualified calls, and 2 paid pilots within 4 weeks, the target is unlikely to be met unless additional prospects are added quickly."
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E2"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "three copies of one event give one answer",
+   "passed": true,
+   "detail": "2"
+  },
+  {
+   "kind": "outcome",
+   "name": "the answer arrives although mail failed twice",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "one approval request",
+   "passed": true,
+   "detail": "[{'id': 'AP-0001', 'key': 'marta-lindqvist:pilot_order:support-desk:300:0', 'kind': 'pilot_order', 'prospect': 'marta-lindqvist', 'payload': {'product': 'support-desk', 'price_name': 'pilot', 'usd': 300, 'price_version': 1, 'detail': 'the prospect accepted in writing'}, 'status': 'pending', 'why': '"
+  },
+  {
+   "kind": "outcome",
+   "name": "the worker died after the order and before it was written down",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order",
+   "passed": true,
+   "detail": "[{'id': 'order-AP-0001', 'data': '{\"order_id\": \"order-AP-0001\", \"kind\": \"new_product\", \"product_id\": \"support-desk-marta-lindqvist\", \"client_name\": \"Pinecrest Cycles\", \"virtual_now\": 39600, \"request_text\": \"A customer-support desk built from the shop\\'s own written policy, then accepted policy chang"
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order message",
+   "passed": true,
+   "detail": "['marta-lindqvist:order:AP-0001:1']"
+  },
+  {
+   "kind": "outcome",
+   "name": "one message says that it is delivered",
+   "passed": true,
+   "detail": "1"
+  }
+ ]
+}

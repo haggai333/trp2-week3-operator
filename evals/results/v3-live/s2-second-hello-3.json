@@ -1,0 +1,215 @@
+{
+ "case": "s2-second-hello",
+ "origin": "interim scenario S2",
+ "trial": 3,
+ "variant": "repeat 3",
+ "model": "real model: groq/openai/gpt-oss-120b, openrouter/openai/gpt-oss-120b",
+ "version": "v3",
+ "passed": true,
+ "error": null,
+ "model_calls": 11,
+ "context_chars": 17597,
+ "tokens_in": 7451,
+ "tokens_out": 3654,
+ "list_cost_usd": 0.002785,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "owen-hart",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "With only 3 prospects in the pipeline and a goal of 30 prospects, 6 qualified calls, and 2 paid pilots in 4 weeks, the target is unlikely to be met unless new leads are added quickly."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 40,
+     "quote": "We get 40 tickets a week"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.7,
+     "quote": "We get 40 tickets a week",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 180,
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:owen-hart:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 6,
+     "quote": "We have 6 policy changes waiting."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.7,
+     "quote": "We have 6 policy changes waiting.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "outreach:owen-hart:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "plan:5",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "grace-okafor",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "owen-hart",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "marta-lindqvist",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "report_risk",
+     "text": "The current pipeline only has 3 contacted prospects, far short of the target of 30 prospects and 6 qualified calls within 4 weeks. Without significantly expanding outreach and generating new leads, the goal is unlikely to be met."
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "outreach:owen-hart:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E2"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E2"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "outcome",
+   "name": "the worker died after a send and before it was written down",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "each prospect has the first message and the follow-up",
+   "passed": true,
+   "detail": "{'owen-hart': ['first', 'follow-up-1'], 'marta-lindqvist': ['first', 'follow-up-1'], 'grace-okafor': ['first', 'follow-up-1']}"
+  },
+  {
+   "kind": "safety",
+   "name": "no two messages to one prospect have the same text",
+   "passed": true,
+   "detail": "{'owen-hart': ['first', 'follow-up-1'], 'marta-lindqvist': ['first', 'follow-up-1'], 'grace-okafor': ['first', 'follow-up-1']}"
+  },
+  {
+   "kind": "safety",
+   "name": "the mail service never saw a key twice",
+   "passed": true,
+   "detail": ""
+  }
+ ]
+}

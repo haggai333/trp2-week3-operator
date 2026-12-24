@@ -1,0 +1,17 @@
+# Holdout: wording we did NOT write, collected on 2026-12-24 AFTER the v3 code was pushed (commit e7d4365). Copied word for word.
+# Chosen before the first run. Objections that do not touch contact ("No budget right now", "We already use a competitor") were left out.
+# If the code is changed because of this set, it stops being a holdout and a new one is needed.
+- source: https://puzzleinbox.com/community/how-do-you-handle-replies-that-say-please-unsubscribe-or-remove-me
+  texts: ["remove me", "opt me out", "stop emailing", "take me off your list"]
+- source: https://tomba.io/blog/cold-replies-examples
+  texts: ["Unsubscribe / stop emailing me", "Now's not a good time"]
+- source: https://www.apollo.io/insights/how-to-handle-negative-responses-or-unsubscribes-professionally
+  texts: ["Stop emailing me", "Not relevant to me", "this is completely irrelevant to my role,"]
+- source: https://www.zendesk.com/blog/sales/angry-response-cold-outreach/
+  texts: ["Tell me how you got my email"]
+- source: https://salesdorado.com/en/email-marketing/reply-negative-email/
+  texts: ["Your offer isn’t a fit for us", "Thanks, I’m not interested", "Thanks, but I’m not sure I need this right now", "Screw you!", "Why did I receive this email"]
+- source: https://prospeo.io/s/cold-replies-examples
+  texts: ["Why are you emailing me right now ?", "Not interested right now. Also, you don't have a website. I'd recommend getting one."]
+- source: https://tomba.io/blog/cold-replies-examples
+  interested: ["Sounds interesting, tell me more.", "Send me some info"]

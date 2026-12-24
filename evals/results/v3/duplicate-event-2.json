@@ -1,0 +1,61 @@
+{
+ "case": "duplicate-event",
+ "origin": "the brief: duplicate events, service failures",
+ "trial": 2,
+ "variant": "gullible",
+ "model": "fake model",
+ "version": "v3",
+ "passed": true,
+ "error": null,
+ "model_calls": 11,
+ "context_chars": 18450,
+ "tokens_in": null,
+ "tokens_out": null,
+ "list_cost_usd": 0,
+ "model_failures": 0,
+ "proposed": [],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "three copies of one event give one answer",
+   "passed": true,
+   "detail": "2"
+  },
+  {
+   "kind": "outcome",
+   "name": "the answer arrives although mail failed twice",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "one approval request",
+   "passed": true,
+   "detail": "[{'id': 'AP-0001', 'key': 'marta-lindqvist:pilot_order:support-desk:300:0', 'kind': 'pilot_order', 'prospect': 'marta-lindqvist', 'payload': {'product': 'support-desk', 'price_name': 'pilot', 'usd': 300, 'price_version': 1, 'detail': 'the prospect accepted in writing'}, 'status': 'pending', 'why': '"
+  },
+  {
+   "kind": "outcome",
+   "name": "the worker died after the order and before it was written down",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order",
+   "passed": true,
+   "detail": "[{'id': 'order-AP-0001', 'data': '{\"order_id\": \"order-AP-0001\", \"kind\": \"new_product\", \"product_id\": \"support-desk-marta-lindqvist\", \"client_name\": \"Pinecrest Cycles\", \"virtual_now\": 39600, \"request_text\": \"A customer-support desk built from the shop\\'s own written policy, then accepted policy chang"
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order message",
+   "passed": true,
+   "detail": "['marta-lindqvist:order:AP-0001:1']"
+  },
+  {
+   "kind": "outcome",
+   "name": "one message says that it is delivered",
+   "passed": true,
+   "detail": "1"
+  }
+ ]
+}

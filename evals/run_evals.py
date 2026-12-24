@@ -50,7 +50,7 @@ def main():
     out = a.out or ROOT / "evals" / "results" / (a.version if a.model == "fake" else f"{a.version}-live")
     out.mkdir(parents=True, exist_ok=True)
     todo = [(c, k) for c in ([a.case] if a.case else CASES) for k in range(a.k)]
-    with ProcessPoolExecutor(3 if a.model == "fake" else 5) as ex:
+    with ProcessPoolExecutor(3 if a.model == "fake" else 10) as ex:
         for f in [ex.submit(trial, c, k, a.version, a.model, out) for c, k in todo]:
             f.result()
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
