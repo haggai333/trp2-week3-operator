@@ -1,4 +1,4 @@
-# SCHEDULE - Week 3, version 2 (all times EAT, UTC+3)
+# SCHEDULE - Week 3, version 3 (all times EAT, UTC+3)
 DEADLINE = official. Session = cohort calendar. Target = our own plan, earlier than the deadline.
 Meet link for sessions: meet.google.com/xfz-meph-zic
 
@@ -29,10 +29,7 @@ Meet link for sessions: meet.google.com/xfz-meph-zic
 ## Thu 24 Dec
 - 12:00-12:30 Session: standup
 - 15:00-16:00 Session: technical tutorial
-- 18:00 Target: Delivery Challenge ready, links checked
-- 20:00 Target: Delivery Challenge submitted, then its interview if there is one
 - 22:00 Target: agent answers the operator contract; memory, checkpoints, kill switch working; B1 and B3 pushed
-- 23:00 DEADLINE: Delivery Challenge (from the sheet; confirm on Tuesday)
 
 ## Fri 25 Dec
 - 09:00 Market week OPENS
@@ -52,6 +49,9 @@ Meet link for sessions: meet.google.com/xfz-meph-zic
 - 19:00 Target: interview rehearsed and taken
 - 21:00 Check: both interviews show Completed
 - 23:00 DEADLINE: Market week run AND Final repo
+
+## Missed
+- Delivery Challenge: MISSED. It closed on Tue 22 Dec at 17:30, not on Thu 24 Dec as the sheet said. A feedback link was posted on TenX. Its Thursday items and reminders were removed on 24 Dec.
 
 ## Buffers
 - Sim Hours failed on Fri 18 and Sat 19 Dec, so do not leave graded runs for Saturday evening.

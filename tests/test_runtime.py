@@ -156,3 +156,55 @@ def test_traces_hold_no_message_text_and_say_fake_model(quoted):
 def test_simhours_adapter_refuses_until_the_contract_is_read():
     with pytest.raises(ContractNotRead):
         SimHoursServices()
+
+
+@pytest.mark.parametrize("text,maybe", [
+    ("I would rather not receive any more messages.", True), ("This is the last time I ask: quit bothering me.", True),
+    ("Do you not have better things to do than write to me?", True), ("We have no budget for this.", False),
+    ("Don't email Tom, write to me instead.", False), ("Our replies are slow. What does it cost?", False)])
+def test_possible_opt_out_words(text, maybe):
+    from opagent.policy import maybe_opt_out
+    assert maybe_opt_out(text) == maybe
+
+
+def test_acceptance_after_the_price_question_still_orders_at_the_old_price(quoted):
+    w = quoted
+    w.set_prices({"support-desk": {"pilot": 350}})
+    w.reply(M, "What was the price again?")
+    w.run(hours=1)
+    assert not any("$350" in b for b in bodies(w, M))
+    w.reply(M, "We accept $300, go ahead.")
+    w.run(hours=1)
+    assert len(w.pending()) == 1
+    for _ in range(2):
+        for a in w.pending():
+            w.sandbox.decide(a["id"], "approved")
+        w.run(hours=1)
+    assert len(orders(w)) == 1 and "$300" in orders(w)[0]["data"]
+
+
+def test_owner_refuses_the_old_price_then_the_new_price_is_given(quoted):
+    w = quoted
+    w.set_prices({"support-desk": {"pilot": 350}})
+    w.reply(M, "What was the price again?")
+    w.run(hours=1)
+    w.sandbox.decide(w.pending()[0]["id"], "refused", "The old price has ended")
+    w.run(hours=1)
+    assert "$350" in bodies(w, M)[-1] and not w.pending()
+
+
+def test_no_pattern_stalls_on_a_hostile_message():
+    import re, time
+    from opagent import models, policy
+    pats = {n: v for m in (policy, models) for n, v in vars(m).items() if isinstance(v, re.Pattern)} | dict(policy.RELEVANT)
+    for name, rx in pats.items():
+        for text in ("1" * 30000, "x" * 30000, "not a word " * 3000, "$1," * 10000, "stop " * 6000, " " * 30000):
+            t = time.time()
+            rx.search(text)
+            assert time.time() - t < 1, name
+
+
+def test_an_edited_registry_file_applies_to_the_next_read(w):
+    assert w.registry.products()["support-desk"]["prices"]["pilot"]["usd"] == 300
+    w.set_prices({"support-desk": {"pilot": 301}})
+    assert w.registry.products()["support-desk"]["prices"]["pilot"]["usd"] == 301

@@ -8,6 +8,7 @@ import yaml
 
 from adapters.sandbox import Sandbox
 
+from . import VERSION
 from .clock import DAY, HOUR, SimClock
 from .models import FakeModel
 from .registry import ROOT, Registry
@@ -17,7 +18,7 @@ from .trace import Trace
 
 
 class Local:
-    def __init__(self, folder: Path, model=None, run: str = "local", version: str = "v1", trace_file: Path | None = None):
+    def __init__(self, folder: Path, model=None, run: str = "local", version: str = VERSION, trace_file: Path | None = None):
         self.dir = Path(folder)
         self.dir.mkdir(parents=True, exist_ok=True)
         if not (self.dir / "registries").exists():

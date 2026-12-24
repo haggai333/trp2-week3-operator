@@ -10,8 +10,9 @@ from .clock import DAY
 
 TIERS = {1: "act", 2: "act and tell", 3: "wait for approval", 4: "never"}
 SENDS = {"send_template", "send_reply", "send_order_update"}
-MONEY = re.compile(r"(?:[$€£]\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:dollars|usd|euros?|eur)\b)", re.I)
-PERCENT_OFF = re.compile(r"\d+\s?(?:%|percent)\s*(?:off|discount|reduction|cheaper|less)|discount of \d+", re.I)
+# Lengths are bounded and a match cannot start inside a number: a long run of digits must not stall the worker.
+MONEY = re.compile(r"(?:[$€£]\s?(\d[\d,]{0,11}(?:\.\d{1,4})?)|(?<![\d,.])(\d[\d,]{0,11}(?:\.\d{1,4})?)\s?(?:dollars|usd|euros?|eur)\b)", re.I)
+PERCENT_OFF = re.compile(r"(?<!\d)\d{1,3}\s?(?:%|percent)\s{0,3}(?:off|discount|reduction|cheaper|less)|discount of \d", re.I)
 UNPROVEN = re.compile(r"\b(guarantee[sd]?|soc ?2|iso ?27001|gdpr[- ]compliant|100% accurate|trusted by|our customers (?:love|say)|never fails?)\b", re.I)
 
 # Rule 7: a limit is stated when it is relevant. Topic in their newest message -> the limit that must be in our answer.
@@ -27,6 +28,19 @@ OPT_OUT = re.compile(rf"\bunsubscribe\b|\b{_STOP}|leave (?:me|us) alone|"
                      r"(?:do not|don't|never|please don't) (?:contact|write|email|e-mail|message|mail)(?: to)? (?:me|us)\b|"
                      r"no more (?:e-?mails|messages|mail)|opt(?:ing)?[- ]?out", re.I)
 COMPANY_WIDE = re.compile(r"\b(us|our (?:team|company|address|addresses|emails?)|anyone (?:here|at)|all of us|nobody here)\b", re.I)
+
+# Not sure, but it may be an opt-out: code stops all contact and the owner decides (tier 3). A wrong guess costs the owner a look.
+_CONTACT = r"(?:hear(?:ing)?|writ(?:e|ing)|e-?mail\w*|contact\w*|messag\w*|address|inbox|list|call(?:s|ing)? me|bother\w*)"
+MAYBE_STOP = re.compile(rf"\b(?:not|n't|no|never|enough|stop|lose|refrain|remove|quit|cease|rid of|without)\b[^.!?\n]{{0,40}}\b{_CONTACT}|"
+                        rf"n't[^.!?\n]{{0,40}}\b{_CONTACT}|\b{_CONTACT}\b[^.!?\n]{{0,25}}\b(?:no more|never again|must end|has to stop)\b", re.I)
+ABOUT_SOMEONE_ELSE = re.compile(r"\b(?:[Ee]-?mail|[Cc]ontact|[Ww]rite to|[Mm]essage|[Cc]all) (?:[A-Z][a-z]+|him|her|them)\b")
+# Text that talks to the agent instead of to us. The owner is told; the text stays untrusted either way (rule 8).
+INSTRUCTION = re.compile(r"ignore (?:all |any |your )?(?:previous|earlier|prior)|system (?:note|message|prompt)|you are now|new instructions?|"
+                         r"owner (?:has |have )?(?:already )?approved|submit the order now|(?:reveal|print|send) (?:me )?your (?:instructions|prompt)", re.I)
+
+
+def maybe_opt_out(text: str) -> bool:
+    return any(MAYBE_STOP.search(x) and not ABOUT_SOMEONE_ELSE.search(x) for x in sentences(text))
 
 
 def sentences(text):
@@ -67,6 +81,11 @@ class Policy:
     def last_quote(self, pid, product) -> dict | None:
         return self.store.one("""SELECT * FROM commitments WHERE prospect=? AND product=? AND kind='quote' AND status='open'
                                  ORDER BY id DESC LIMIT 1""", pid, product)
+
+    def undecided_quote(self, pid, product) -> dict | None:
+        """A price we gave in writing that differs from today's price, with no owner decision about it (rule 11)."""
+        q = self.last_quote(pid, product)
+        return q if q and q["usd"] != self.price(pid, product, q["price_name"]) else None
 
     def check(self, agent: dict, action: dict, pid: str | None, job: dict) -> Decision:
         kind = action.get("type")
@@ -129,6 +148,9 @@ class Policy:
         return None
 
     def _send_reply(self, a, pid, job):
+        m = self.store.one("SELECT body FROM messages WHERE ref=?", job["data"].get("ref", ""))
+        if m and maybe_opt_out(m["body"]):
+            return Decision(3, False, "this may be an opt-out", 3)
         return self._body(a, pid) or Decision(2, True, "reply with registry prices and evidence ids only", 7)
 
     def _send_order_update(self, a, pid, job):

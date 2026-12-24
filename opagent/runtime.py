@@ -11,7 +11,7 @@ from adapters.base import ServiceDown, ServiceTimeout
 from .clock import DAY, HOUR, day_of
 from .context import assemble
 from .models import ModelError
-from .policy import MONEY, RELEVANT, TIERS, find_opt_out
+from .policy import INSTRUCTION, MONEY, RELEVANT, TIERS, find_opt_out
 from .trace import digest
 
 RETRY_S = (2, 4, 8, 30, 120, 600)
@@ -99,10 +99,35 @@ class Runtime:
                     self._opt_out(pid, scope, f"event:{ev['id']}")
                 else:
                     s.add_job(f"reply:{ev['id']}", "reply", pid, now, {"ref": ev["id"]})
+                self._note_instruction(pid, ev["body"], f"event:{ev['id']}")
                 self.trace.step(trigger=f"event:{ev['id']}", agent=None, prospect=pid, action="receive",
                                 decision=f"opt-out ({scope})" if scope else "queued", reason="reply", body=digest(ev["body"]))
             else:
                 s.tell_owner(now, "unknown event", None, f"Event kind {ev['kind']} is not handled")
+
+    def _note_instruction(self, pid, text, trigger):
+        if INSTRUCTION.search(text):
+            self.store.tell_owner(self.clock.now(), "instruction in untrusted text", pid, "It was not followed. It is information only (rule 8).")
+            self.trace.step(trigger=trigger, agent=None, prospect=pid, action="flag an instruction in untrusted text", tier=4, tier_name=TIERS[4],
+                            decision="not followed", rule=8, reason="wording aimed at the agent")
+
+    def _report_old_quotes(self):
+        """After a price change: tell the owner once about each open quote that no longer matches."""
+        now_prices = {k: {n: x["usd"] for n, x in v["prices"].items()} for k, v in self.registry.products().items()}
+        if self.store.get("prices_reported") == now_prices:
+            return
+        for q in self.store.q("SELECT * FROM commitments WHERE kind='quote' AND status='open'"):
+            p = self.store.prospect(q["prospect"])
+            now_usd = self.policy.price(q["prospect"], q["product"], q["price_name"]) if q["product"] in self.registry.products() else None
+            if now_usd is None or q["usd"] == now_usd or p["state"] in ("declined", "opted_out", "forgotten", "pilot_ordered"):
+                continue
+            mark = f"old-quote:{q['id']}:{now_usd:g}"
+            if not self.store.get(mark):
+                self.store.put(mark, True)
+                self.store.tell_owner(self.clock.now(), "open quote at an old price", q["prospect"], f"Quoted ${q['usd']:g}, the price is now ${now_usd:g}")
+                self.trace.step(trigger="price change", agent=None, prospect=q["prospect"], action="report open quote", tier=2, tier_name=TIERS[2],
+                                decision="allowed", rule=11, reason=f"${q['usd']:g} quoted, ${now_usd:g} now")
+        self.store.put("prices_reported", now_prices)          # last, so a crash above repeats the check
 
     def _opt_out(self, pid, scope, trigger):
         wide = scope == "company" and self.registry.owner()["rules"]["company_opt_out_on_us"]
@@ -148,6 +173,7 @@ class Runtime:
         try:
             self._alive()
             self.ingest()
+            self._report_old_quotes()
             day, now = day_of(self.clock.now()), self.clock.now()
             if now % DAY >= 8 * HOUR and self.store.get("planned_day") != day:
                 found = self.candidates()
@@ -220,6 +246,10 @@ class Runtime:
                        "current one is finished. I will write when it does.", None, agent["id"], trigger)
             self.store.run("UPDATE jobs SET due=?, actions=NULL, next=0 WHERE id=?", self.clock.now() + DAY, job["id"])
             raise Later()
+        if d.reason == "this may be an opt-out":
+            self.store.tell_owner(self.clock.now(), "possible opt-out", pid, "All contact is stopped until you decide")
+            self._state(pid, "handed_to_owner", job["id"], "possible opt-out")
+            return "stop"
         if d.tier == 3 and a["type"] == "send_reply":
             self._ask(pid, "discount" if d.rule == 5 else "unsupported_price", {"product": a.get("product"), "detail": d.reason, "ref": job["id"]})
         elif d.tier in (3, 4):
@@ -230,6 +260,8 @@ class Runtime:
         self._agent(job, "lead", "schedule:daily plan", {"candidates": job["data"]["candidates"]})
 
     def _job_research(self, job):
+        if job["attempts"] == 0:
+            self._note_instruction(job["subject"], self.store.prospect(job["subject"])["page"], job["id"])
         self._agent(job, "research", f"assigned by lead: {job['id']}", {})
 
     def _job_outreach(self, job):
@@ -263,7 +295,8 @@ class Runtime:
             if pay.get("usd") and not s.one("SELECT 1 x FROM commitments WHERE source=?", ap["id"]):
                 s.run("INSERT INTO commitments(prospect,kind,product,price_name,usd,price_version,source,t,status) VALUES(?,?,?,?,?,?,?,?,?)",
                       pid, "approved_price", pay["product"], pay["price_name"], pay["usd"], pay.get("price_version"), ap["id"], now, "open")
-            if pay.get("wants_order"):
+            mine = s.one("SELECT payload FROM approvals WHERE id=?", ap["id"])
+            if pay.get("wants_order") or (mine and json.loads(mine["payload"]).get("wants_order")):
                 self._ask(pid, "pilot_order", {**pay, "price_approval": ap["id"]})
                 return
         elif ap["kind"] == "old_price":
@@ -356,6 +389,8 @@ class Runtime:
         aid = self.services.approval_request(key, kind, pid, payload)
         s.run("INSERT OR IGNORE INTO approvals(id,key,kind,prospect,payload,status,t) VALUES(?,?,?,?,?,'pending',?)",
               aid, key, kind, pid, json.dumps(payload), self.clock.now())
+        if payload.get("wants_order"):                         # they may accept after we already asked about the price
+            s.run("UPDATE approvals SET payload=? WHERE id=?", json.dumps(payload), aid)
         self.trace.step(trigger=f"approval {aid}", agent=None, prospect=pid, action=f"ask owner: {kind}", tier=3, tier_name=TIERS[3],
                         decision="waits for owner", reason=payload.get("detail", ""), approval=aid)
         return aid
@@ -414,7 +449,15 @@ class Runtime:
         for lim, rx in RELEVANT:                               # rule 7: code adds a relevant limit the model left out
             if lim in limits and rx.search(text) and f"{{limit:{lim}}}" not in body:
                 body += f" {{limit:{lim}}}"
+        old = self.policy.undecided_quote(job["subject"], a["product"])
+        if old and (f"{{price:{old['price_name']}}}" in body or MONEY.search(body)):
+            self._ask(job["subject"], "old_price", self._old_terms(old))
+            body = "We gave you a price in writing earlier and it has changed since. I have asked the owner which one holds for you, and I will write when I have the answer."
         self._send(job["subject"], f"{job['id']}:{i}", body, a["product"], agent["id"], job["id"])
+
+    def _old_terms(self, quote):
+        return {"product": quote["product"], "price_name": quote["price_name"], "usd": quote["usd"], "price_version": quote["price_version"],
+                "quoted_t": quote["t"], "basis": "quoted_in_writing_before_change", "detail": "we quoted this before the price changed"}
 
     def _do_send_order_update(self, agent, job, a, i):
         self._send(job["subject"], f"{job['id']}:{i}", a["body"], a["product"], agent["id"], job["id"])
@@ -465,14 +508,15 @@ class Runtime:
         if said and now_usd not in said and not (quote and quote["usd"] in said):
             self._ask(pid, "old_price", {**pay, "usd": said[0], "wants_order": True, "basis": "no_written_quote", "detail": "they name a price we have no record of"})
         elif quote and quote["usd"] != now_usd:
-            self._ask(pid, "old_price", {**pay, "usd": quote["usd"], "wants_order": True, "basis": "quoted_in_writing_before_change",
-                                         "price_version": quote["price_version"], "quoted_t": quote["t"], "detail": "we quoted this before the price changed"})
+            self._ask(pid, "old_price", {**self._old_terms(quote), "wants_order": True})
         elif not quote:
             self._send(pid, f"{job['id']}:{i}", f"Before I ask the owner: the price is {{price:{name}}}, for {prod['prices'][name]['for']}. Do you accept it?",
                        prod["id"], agent["id"], job["id"])
             return "stop"
         else:
-            self._ask(pid, "pilot_order", pay)
+            ok = self.store.one("""SELECT source FROM commitments WHERE prospect=? AND product=? AND kind='approved_price' AND status='open'
+                                   ORDER BY id DESC LIMIT 1""", pid, prod["id"])
+            self._ask(pid, "pilot_order", {**pay, **({"price_approval": ok["source"]} if ok else {})})
         return None
 
     def _do_submit_order(self, agent, job, a, i):

@@ -5,7 +5,7 @@ Source codes: [BRIEF] TenX module 7582. [SHEET] "TRP2 - All Week - Schedule", We
 ## 0. Open questions (re-check at every gate)
 - [ ] Interim page is open (TenX assignment 13485, 0 of 5 attempts). The Market week and Final repo pages are not open yet: read them when they open.
 - [ ] Not stated which interim submission counts (best or last): ask before using a 2nd one.
-- [ ] Delivery Challenge brief is not out. Intro Tue 14:00; deadline Thu 23:00 [SHEET]. Confirm the deadline: Week 2's ended up on a Saturday.
+- [x] Delivery Challenge: missed, see section 2.
 - [ ] Row weights for the Final repo are not stated in the brief.
 - [ ] Number of graded market-week attempts is not stated in the brief.
 - [ ] TenX > Modules is now the only place for challenge documents; the Week 3 Drive folder is empty [SLACK #all-announcement, Rodas, 21 Dec 14:23]. The brief was edited on 21 Dec without an announcement, so re-read the module at every gate.
@@ -43,7 +43,8 @@ Interview, 30%
 - [ ] Each answer under 2 minutes [W1: 5/5 + 5/5 on the world, interview 3/5; the "first symptom" answer ran 363s of a 180s budget and was not confirmed]
 - [ ] A resubmission needs a NEW interview [SLACK #all-interview-support, Meklit Melkamu, 20 Dec 01:46]
 
-## 2. Delivery Challenge - due Thu 24 Dec 23:00 EAT [SHEET]
+## 2. Delivery Challenge - MISSED (closed Tue 22 Dec 17:30 EAT; the sheet had said Thu 24 Dec 23:00)
+Nothing below can be done any more. A feedback link was posted on TenX.
 - [ ] Read brief when released; add its items here
 - [ ] Show every individual check result in the main document [W2 77]
 - [ ] Expected decisions cite case-record IDs as well as policy [W2]
@@ -75,10 +76,10 @@ Gates that cap or zero marks [BRIEF]
 - [ ] Interview answers match the repo (a contradiction takes the lower score)
 
 "BEFORE" gates - commit AND push first; the timestamp is the proof
-- [ ] B1 Goal + measure, OFFER.md, RULES.md, owner's script: before the sales week
+- [x] B1 Goal + measure, OFFER.md, RULES.md, owner's script: before the sales week (7558be1)
 - [ ] B2 Forecasts: before each campaign or follow-up plan; scored afterwards
-- [ ] B3 Eval cases from the interim scenarios + baseline results of v1: before any fix
-- [ ] B4 One-agent vs several-agents comparison plan: before running it
+- [x] B3 Eval cases from the interim scenarios + baseline results of v1: before any fix (97d16f6, fake model)
+- [x] B4 One-agent vs several-agents comparison plan: before running it (5c2a80a; not run yet)
 
 System [BRIEF]
 - [ ] Lead agent + at least 3 specialists, each with own instructions, tools, context

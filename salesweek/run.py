@@ -6,6 +6,7 @@ from pathlib import Path
 
 from market.owner_sim import ScriptedOwner
 from market.simulator import Market
+from opagent import VERSION
 from opagent.clock import DAY
 from opagent.local import Local
 from opagent.models import FakeModel, LiveModel
@@ -21,7 +22,7 @@ def forecast_pushed() -> bool:
     return bool(here) and r.returncode == 0 and r.stdout == here
 
 
-def run(out: Path, model, version="v1", memory: Path | None = None, trace_file: Path | None = None):
+def run(out: Path, model, version=VERSION, memory: Path | None = None, trace_file: Path | None = None):
     if (out / "agent.db").exists():
         raise SystemExit(f"{out} already holds a run")
     w = Local(out, model, "salesweek", version, trace_file)
