@@ -50,7 +50,7 @@ ENGAGED = re.compile(r"\?|[$€£]\s?\d|\b(?:price|cost|budget|expensive|pilot|(
 
 
 # A complaint about being written to is not interest, even when it is a question.
-COMPLAINT = re.compile(r"\b(?:spam\w*|scam\w*|harass\w*|lawyer|legal action|report you|complain\w*|(?:how|where) did you (?:get|find) (?:my|our))\b", re.I)
+COMPLAINT = re.compile(r"\b(?:spam\w*|scam\w*|harass\w*|lawyer|legal action|report you|complain\w*|(?:how|where) did you (?:get|find) (?:my|our)|why (?:are|do|did) you (?:keep )?(?:e-?mail|writ|contact|messag)\w*)\b", re.I)
 
 
 def maybe_opt_out(text: str) -> bool:

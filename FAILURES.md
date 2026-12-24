@@ -1,5 +1,5 @@
 # Failures: interim scenario, eval case, before and after
-Results and failed checks per version: [evals/results/SUMMARY.md](evals/results/SUMMARY.md) (generated). All results so far use the **fake model**.
+Results and failed checks per version: [evals/results/SUMMARY.md](evals/results/SUMMARY.md) (generated). The tables below are about the **fake model**, versions v1 and v2. The real model has its own section.
 We planted no bug. Where v1 already passed, this file says so.
 
 | Interim scenario | Eval case | v1 (commit 97d16f6) | v2 |
@@ -19,3 +19,18 @@ We planted no bug. Where v1 already passed, this file says so.
 ## Found while fixing, not by the eval cases
 - A long run of digits in a message took about a minute in the v1 price check. Lengths are now bounded, and a test covers it.
 - An order at a discount the owner had approved did not name that approval, so the scripted owner would have refused it. The order now names it.
+
+## With a real model (`gpt-oss-120b`)
+The live baselines of v1 and v2 were pushed before any fix (commit 1ac531b). Both versions failed every case.
+
+| What went wrong in v1 and v2 | Changed in | How |
+|---|---|---|
+| The model opted out people who had asked for the price, proof or a call. The mark is permanent | v3 | A model can no longer mark anyone. It can only stop contact, and the owner decides. The instruction that caused it was rewritten |
+| Every agent was shown every action, and used wrong product names and quotes that were not on the page | v3 | Each agent sees only its own actions with their exact form. A malformed answer goes back to the model, at most twice |
+| "We're all set, thanks" and "stop" were answered as normal replies (fake model) | v3 | Code looks for signs of interest. Without one, contact stops and the owner is asked |
+| When one message held two prices, accepting it took the last price instead of the pilot price | v3 | The quote is looked up by its price name |
+| The model answered about the wrong product and offered call times as bare ids | v4 | The context names the product we wrote about. Code writes out the times |
+| "Why are you emailing me right now ?" was answered with a sales message (holdout) | v4 | Complaints about being written to count as unsure |
+
+### Opt-out wording from outside
+`opt-out-unseen` uses wording from Haggai and public pages, collected before the v3 fix. `opt-out-holdout` was collected after the v3 code was pushed (commit e7d4365) and before its first run. v3 handled every holdout wording except one, the question above, and it did so in all three trials.

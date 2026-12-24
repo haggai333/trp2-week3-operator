@@ -86,7 +86,8 @@ def assemble(store, registry, agent: dict, subject, trigger: str, extra: dict) -
                 f"{'THEM, NEWEST MESSAGE' if i == new else 'THEM' if r['dir'] == 'in' else 'US'}: {r['body']}" for i, r in enumerate(shown)))
         elif s == "prospect_memory":
             m = store.recall("prospect", subject)
-            put(s, "untrusted", {r["key"]: r["value"] for r in m}, bullet(f"{r['key']}: {r['value']} (from {r['source']})" for r in m))
+            about = f"(We wrote to them about the product id {p['product']}. Answer about that product unless they ask for another.)\n" if p and p["product"] else ""
+            put(s, "untrusted", {r["key"]: r["value"] for r in m}, about + bullet(f"{r['key']}: {r['value']} (from {r['source']})" for r in m))
         elif s in ("system_memory", "business_memory"):
             m = store.recall(s.split("_")[0], "all")
             put(s, "code", {r["key"]: r["value"] for r in m}, bullet(f"{r['key']}: {r['value']}" for r in m))

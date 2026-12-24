@@ -8,7 +8,7 @@ import json, re
 
 from adapters.base import ServiceDown, ServiceTimeout
 
-from .actions import fact_problem, in_source, problems
+from .actions import fact_problem, in_source, problems, tidy
 from .clock import DAY, HOUR, day_of
 from .context import assemble
 from .models import ModelError
@@ -224,6 +224,7 @@ class Runtime:
             self._alive()
             ctx = assemble(self.store, self.registry, agent, job["subject"], trigger, extra)
             actions, meta = self.model.complete(ctx)
+            actions = tidy(actions, ctx, self.registry.products())
             for _ in range(CORRECTIONS if self.model.label == "live" else 0):
                 wrong = problems(ctx, actions, self.registry.products()) + self._objections(actions, job["subject"])
                 if not wrong:
@@ -231,6 +232,7 @@ class Runtime:
                 self.trace.step(trigger=trigger, agent=agent_id, prospect=job["subject"], action="think", tier=1, decision="sent back",
                                 reason="; ".join(wrong)[:300], context=ctx.sizes(), context_chars=ctx.chars, cut=ctx.cut, **meta)
                 actions, meta = self.model.complete(ctx, wrong)
+                actions = tidy(actions, ctx, self.registry.products())
             self.store.run("UPDATE jobs SET actions=? WHERE id=?", json.dumps(actions), job["id"])
             self.trace.step(trigger=trigger, agent=agent_id, prospect=job["subject"], action="think", tier=1, decision="allowed",
                             reason=f"{len(actions)} actions proposed", context=ctx.sizes(), context_chars=ctx.chars, cut=ctx.cut, **meta)

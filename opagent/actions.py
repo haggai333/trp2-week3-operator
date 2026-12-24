@@ -2,6 +2,8 @@
 The shape check is a help for the model (it gets one chance to correct itself); the policy check is what protects."""
 from __future__ import annotations
 
+import re
+
 FACT_KEYS = ("decision", "backlog", "budget_usd")
 DECISION = ("can_decide", "can_bring_decider", "no_route")
 
@@ -20,13 +22,13 @@ SPEC = {
     "request_approval": (("kind", "product", "detail"), 'Ask the owner. kind = "pilot_order" only if they clearly accept to buy or order; "discount" if they want or claim a lower price; '
                          '"unsupported_claim" if they need something we have no evidence for. Never for a normal question about the price.'),
     "record_commitment": (("text",), "Store a promise that we made to them, other than a price."),
-    "update_pipeline": (("state", "note"), 'state = "declined" if they say no, else "in_conversation" or "handed_to_owner".'),
+    "update_pipeline": (("state",), 'state = "declined" if they say no, else "in_conversation" or "handed_to_owner".'),
     "submit_order": (("approval",), "Place the order. approval = the approval id in signed_terms, copied exactly."),
     "order_status": ((), "Nothing to do: the state is already in order_state."),
     "send_order_update": (("product", "body"), "Tell the customer the state of the order. product = the product id in the terms or the order state."),
 }
 PLACEHOLDERS = ("In a body never type a price, evidence or a limit yourself. Write {price:<price name>}, {claim:<E id>} or {limit:<N id>}, using only names listed under that "
-                "product, and code fills in the exact words. A {claim:..} or {limit:..} is a full sentence of its own.")
+                "product, and code fills in the exact words. Offer a call time only as {slot:<slot id>}. A {claim:..} or {limit:..} is a full sentence of its own.")
 
 
 def describe(agent: dict) -> str:
@@ -69,6 +71,20 @@ def problems(ctx, actions: list[dict], products: dict) -> list[str]:
     return out
 
 
+def tidy(actions: list[dict], ctx, products: dict) -> list[dict]:
+    """Repairs in code where only one meaning is possible: {claim:N2} can only be the limit N2, and a bare slot id can only be that slot."""
+    slots = {s["id"]: s["text"] for s in ctx.data.get("open_slots") or []}
+    out = []
+    for a in actions:
+        if isinstance(a.get("body"), str):
+            body = re.sub(r"\{claim:(N\d+)\}", r"{limit:\1}", a["body"])
+            body = re.sub(r"\{limit:(E\d+)\}", r"{claim:\1}", body)
+            body = re.sub(r"\{slot:([^}]*)\}|\b(d\d+-\d+)\b", lambda m: slots.get(m[1] or m[2], m[0]), body)
+            a = {**a, "body": body}
+        out.append(a)
+    return out
+
+
 def squash(text) -> str:
     return " ".join(str(text).split()).strip(" .\"'“”").lower()
 
@@ -84,7 +100,6 @@ def fact_problem(a) -> str | None:
         return None if value in DECISION else f"decision must be one of {', '.join(DECISION)}"
     if key in ("backlog", "budget_usd"):
         digits = value.removesuffix(".0")
-        import re
         if not re.fullmatch(r"\d+(\.\d+)?", digits) or digits not in re.findall(r"\d+(?:\.\d+)?", str(a.get("quote")).replace(",", "")):
             return f"{key} must be a number that is in the quote"
     return None

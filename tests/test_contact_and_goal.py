@@ -119,3 +119,11 @@ def test_mistakes_in_the_form_are_named(quoted):
     bad = problems(ctx, [{"type": "submit_order", "approval": True}, {"type": "send_reply", "product": "pilot", "body": "x"}, {"type": "book_call", "slot": "d9-10"},
                          {"type": "record_fact", "key": "budget_usd", "value": "400", "quote": "What does it cost?"}], w.registry.products())
     assert len(bad) == 4
+
+
+def test_only_unambiguous_slips_are_repaired(quoted):
+    from opagent.actions import tidy
+    w = quoted
+    ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": [{"id": "d2-10", "text": "Tuesday (day 2) at 10:00"}]})
+    out = tidy([{"type": "send_reply", "body": "{claim:N2} Take d2-10 or {slot:d2-10}, not d9-10. {price:report}"}], ctx, {})
+    assert out[0]["body"] == "{limit:N2} Take Tuesday (day 2) at 10:00 or Tuesday (day 2) at 10:00, not d9-10. {price:report}"
