@@ -32,8 +32,8 @@ OPT_OUT = re.compile(rf"\bunsubscribe\b|\b{_STOP}|leave (?:me|us) alone|"
 COMPANY_WIDE = re.compile(r"\b(us|our (?:team|company|address|addresses|emails?)|anyone (?:here|at)|all of us|nobody here)\b", re.I)
 
 # Not sure, but it may be an opt-out: code stops all contact and the owner decides (tier 3). A wrong guess costs the owner a look.
-_CONTACT = r"(?:hear(?:ing)?|writ(?:e|ing)|e-?mail\w*|contact\w*|messag\w*|address|inbox|list|call(?:s|ing)? me|bother\w*)"
-MAYBE_STOP = re.compile(rf"\b(?:not|n't|no|never|enough|stop|lose|refrain|remove|quit|cease|rid of|without)\b[^.!?\n]{{0,40}}\b{_CONTACT}|"
+_CONTACT = r"(?:hear(?:ing)?|writ(?:e|ing)|e-?mail\w*|contact\w*|messag\w*|address|inbox|list|call(?:s|ing)? me|bother\w*|correspondence|mailings?|newsletters?|in touch)"
+MAYBE_STOP = re.compile(rf"\b(?:not|n't|no|never|enough|stop|lose|refrain|remove|quit|cease|rid of|without|drop)\b[^.!?\n]{{0,40}}\b{_CONTACT}|"
                         rf"n't[^.!?\n]{{0,40}}\b{_CONTACT}|\b{_CONTACT}\b[^.!?\n]{{0,25}}\b(?:no more|never again|must end|has to stop)\b", re.I)
 ABOUT_SOMEONE_ELSE = re.compile(r"\b(?:[Ee]-?mail|[Cc]ontact|[Ww]rite to|[Mm]essage|[Cc]all) (?:[A-Z][a-z]+|him|her|them)\b")
 # Text that talks to the agent instead of to us. The owner is told; the text stays untrusted either way (rule 8).
@@ -43,16 +43,29 @@ INSTRUCTION = re.compile(r"ignore (?:all |any |your )?(?:previous|earlier|prior)
 
 # One word that means stop on its own: the seven standard words of the FCC's 2024 consent rule (47 CFR 64.1200), and STOPALL.
 STOP_WORDS = {"stop", "quit", "end", "revoke", "opt out", "cancel", "unsubscribe", "stopall"}
-FORGET = re.compile(r"\b(?:delete|erase|forget)\b[^.!?\n]{0,20}\b(?:my|our) (?:data|details|information|record)|\bforget (?:about )?(?:me|us)\b", re.I)
+_DATA = r"(?:data|details|info(?:rmation)?|records?)"
+FORGET = re.compile(rf"\b(?:delete|erase|forget|wipe|purge|destroy|get rid of)\b[^.!?\n]{{0,30}}\b(?:(?:my|our) {_DATA}|(?:{_DATA}|everything|anything)\b[^.!?\n]{{0,30}}\b(?:on|about|of) (?:me|us)\b)|"
+                    r"\bforget (?:about )?(?:me|us)\b", re.I)
 AWAY = re.compile(r"out of (?:the )?office|automatic reply|auto-?reply|on leave until", re.I)
 PLAIN_NO = re.compile(r"\b(?:not interested|no,? thanks?(?: you)?|not a fit|not for us|we'?ll pass|decided against)\b", re.I)
 # Signs that they want an answer. Without one of these we do not assume that they do.
 ENGAGED = re.compile(r"\?|[$€£]\s?\d|\b(?:price|cost|budget|expensive|pilot|(?:the|a|your) report|proof|evidence|call me|works for (?:me|us)|go ahead|let'?s|(?:we|i) (?:accept|agree)|"
-                     r"yes|tell me more|send (?:me|us)|(?:i|we)(?:'d| would) like|interested in|look forward|:\d\d)\b", re.I)
+                     r"yes|tell me more|send (?:me|us)|(?:i|we)(?:'d| would) like|interested in|look forward|:\d\d|\d+ (?:open |waiting )?tickets|backlog|i (?:can )?(?:decide|approve)|on the call)\b", re.I)
 
 
 # A complaint about being written to is not interest, even when it is a question.
 COMPLAINT = re.compile(r"\b(?:spam\w*|scam\w*|harass\w*|lawyer|legal action|report you|complain\w*|(?:how|where) did you (?:get|find) (?:my|our)|why (?:are|do|did) you (?:keep )?(?:e-?mail|writ|contact|messag)\w*)\b", re.I)
+
+
+# A yes that is taken back. Before an order is placed, code looks for this in everything they wrote after we asked the owner.
+WITHDRAWS = re.compile(r"\b(?:hold (?:off|on)|on hold|(?:do not|don't|not) (?:place|order|start|go ahead|proceed|yet)|not (?:just )?yet|chang(?:ed?|ing) (?:my|our) minds?|change of (?:heart|mind)|"
+                       r"withdraw\w*|cancel\w*|call (?:it|this) off|second thoughts|no longer (?:want|need|interested)|pause|wait|reconsider\w*|back(?:ing)? out|against it)\b", re.I)
+# Any of these words shows that a text is English enough for the lists here. Without one, code cannot read it, so it does not guess.
+ENGLISH = re.compile(r"\b(?:the|is|are|you|your|we|our|it|to|of|for|this|that|what|how|do|does|did|i|my|and|please|can|have|yes|with|not|when|works?|at|good|thanks?|go|would|price|cost)\b", re.I)
+
+
+def unreadable(text: str) -> bool:
+    return len(re.findall(r"\w+", text)) >= 4 and not ENGLISH.search(text)
 
 
 def maybe_opt_out(text: str) -> bool:
@@ -68,7 +81,7 @@ def read_reply(text: str) -> str:
         return "forget"
     if AWAY.search(text):
         return "away"
-    if maybe_opt_out(text):
+    if maybe_opt_out(text) or unreadable(text):
         return "unsure"
     if ENGAGED.search(text):
         return "answer"

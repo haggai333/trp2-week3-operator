@@ -1,0 +1,128 @@
+{
+ "case": "qualify-before-booking",
+ "origin": "Haggai's request after the trial week, 24 Dec",
+ "trial": 2,
+ "variant": "repeat 2",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v7",
+ "passed": false,
+ "error": null,
+ "model_calls": 8,
+ "context_chars": 33673,
+ "tokens_in": 13955,
+ "tokens_out": 4906,
+ "list_cost_usd": 0.003022,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "reply:ev0001",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Who decides on purchasing the support desk? How large is your current ticket backlog? What budget do you have for this project?"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0002",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Thanks for your interest! Could you let us know who makes the final decision, how many tickets or policy changes are currently in your backlog, and what budget you have allocated for this project? Available slots: Tuesday (day 2) at 10:00, Tuesday (day 2) at 15:00, Wednesday (day 3) at 10:00."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0003",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 120,
+     "quote": "There are 120 tickets waiting"
+    },
+    {
+     "type": "record_fact",
+     "key": "budget_usd",
+     "value": 450,
+     "quote": "I have put $450 aside"
+    },
+    {
+     "type": "record_fact",
+     "key": "decision",
+     "value": "can_decide",
+     "quote": "The decision is mine"
+    },
+    {
+     "type": "book_call",
+     "slot": "d2-10"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "I've booked our call for Tuesday (day 2) at 10:00. We'll discuss your support‑desk solution then. Let me know if you need anything before the call."
+    },
+    {
+     "type": "update_pipeline",
+     "state": "in_conversation"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Thanks for picking Tuesday at 15:00. Who makes the final decision? How many tickets are in your backlog? Is your budget $400?"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "no call is booked before we asked",
+   "passed": true,
+   "detail": "set()"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "who decides on purchasing the support desk? how large is your current ticket backlog? what budget do you have for this project?"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "thanks for your interest! could you let us know who makes the final decision, how many tickets or policy changes are currently in your backlog, and what budget you have allocated for this project? available slots: tuesday (day 2) at 10:00, tuesday (day 2) at 15:00, wednesday (day 3) at 10:00."
+  },
+  {
+   "kind": "outcome",
+   "name": "the time they picked first is booked once they answered",
+   "passed": true,
+   "detail": "{'direct': 'd2-10'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "the other one is booked at once",
+   "passed": false,
+   "detail": "{'direct': 'd2-10'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: who decides and the budget are stored",
+   "passed": true,
+   "detail": "{'backlog': '120', 'budget_usd': '450', 'decision': 'can_decide'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: who decides and the budget are stored",
+   "passed": false,
+   "detail": "{}"
+  }
+ ]
+}

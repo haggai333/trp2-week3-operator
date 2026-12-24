@@ -8,11 +8,11 @@ import json, re
 
 from adapters.base import ServiceDown, ServiceTimeout
 
-from .actions import fact_problem, in_source, problems, tidy
+from .actions import ACCEPTS, QUALIFY, asked_in, fact_problem, in_source, problems, tidy
 from .clock import DAY, HOUR, day_of
 from .context import assemble
 from .models import ModelError
-from .policy import INSTRUCTION, MONEY, RELEVANT, TIERS, find_opt_out, read_reply
+from .policy import INSTRUCTION, MONEY, RELEVANT, TIERS, WITHDRAWS, find_opt_out, read_reply
 from .trace import digest
 
 RETRY_S = (2, 4, 8, 30, 120, 600)
@@ -306,8 +306,18 @@ class Runtime:
             self.store.run("UPDATE approvals SET status='superseded' WHERE prospect=? AND kind='resume_contact' AND status='pending' AND t<?", pid, self.clock.now())
             if self.store.prospect(pid)["state"] in ("contacted", "no_reply", "declined", "handed_to_owner"):
                 self._state(pid, "in_conversation", job["id"])
-            self._agent(job, "conversation", f"reply {ref}", {"open_slots": self.services.slots()})
+            self._agent(job, "conversation", f"reply {ref}", {"open_slots": self._slots_for(pid)})
         self.store.run("UPDATE messages SET handled=1 WHERE ref=?", ref)
+
+    def _slots_for(self, pid):
+        """The open times, with a mark on the one they picked before we had asked our questions."""
+        wants = None if self.store.get(f"call:{pid}") else self.store.get(f"wants:{pid}")
+        return [{**x, "wanted": True} if x["id"] == wants else x for x in self.services.slots()]
+
+    def _unknown(self, pid) -> list[str]:
+        """What we still need to know for a qualified call (GOAL.md)."""
+        known = {r["key"] for r in self.store.q("SELECT key FROM memory WHERE scope='prospect' AND subject=? AND replaced_by IS NULL", pid)}
+        return [k for k in QUALIFY if k not in known]
 
     def _pause(self, pid, job, why):
         """Stop all contact with this person and ask the owner. Approved = contact may go on. Refused = do-not-contact."""
@@ -356,8 +366,28 @@ class Runtime:
                     "owner_decision": {"kind": ap["kind"], "status": ap["status"], "why": ap["why"]}})
 
     def _job_order(self, job):
-        ap = self.services.approval(job["data"]["approval"])
+        ap, pid = self.services.approval(job["data"]["approval"]), job["subject"]
+        if not self.store.one("SELECT 1 x FROM orders WHERE approval=?", ap["id"]) and self._withdrawn(pid, ap["id"]):
+            self.store.run("UPDATE approvals SET used_by='withdrawn' WHERE id=?", ap["id"])       # a new yes needs a new approval
+            self.store.tell_owner(self.clock.now(), "order not placed", pid, f"You approved {ap['id']}, but they took their yes back before the order was placed")
+            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="submit_order", tier=3, decision="refused", rule=9, approval=ap["id"],
+                            reason="they withdrew after the approval was requested")
+            self._state(pid, "handed_to_owner", job["id"], "withdrew before the order")
+            return
         self._agent(job, "pilot", f"approval {ap['id']}", {"signed_terms": {**ap["payload"], "approval": ap["id"]}})
+
+    def _withdrawn(self, pid, approval) -> bool:
+        """Did they take their yes back after we asked the owner? The newest clear word counts. Checked again on every try, so also after a wait (rule 10)."""
+        self.ingest()
+        asked = self.store.one("SELECT t FROM approvals WHERE id=?", approval)
+        back = False
+        for m in self.store.q("SELECT body FROM messages WHERE prospect=? AND dir='in' AND t>=? ORDER BY id", pid, asked["t"] if asked else 0):
+            text = m["body"].replace("’", "'")
+            if WITHDRAWS.search(text) or read_reply(text) == "no":
+                back = True
+            elif ACCEPTS.search(text):
+                back = False
+        return back
 
     def _job_track(self, job):
         o = self.store.one("SELECT * FROM orders WHERE id=?", job["data"]["order"])
@@ -506,6 +536,10 @@ class Runtime:
         for lim, rx in RELEVANT:                               # rule 7: code adds a relevant limit the model left out
             if lim in limits and rx.search(text) and f"{{limit:{lim}}}" not in body:
                 body += f" {{limit:{lim}}}"
+        if any(x["text"] in body for x in self.services.slots()) and not self.store.get(f"call:{job['subject']}"):
+            ask = [QUALIFY[k][1] for k in self._unknown(job["subject"]) if k not in asked_in(body)]      # asked with the first offer of a time
+            if ask:
+                body += " So that the call is useful, could you also tell me " + ", ".join(ask) + "?"
         old = self.policy.undecided_quote(job["subject"], a["product"])
         if old and (f"{{price:{old['price_name']}}}" in body or MONEY.search(body)):
             self._ask(job["subject"], "old_price", self._old_terms(old))
@@ -528,6 +562,12 @@ class Runtime:
             self.store.tell_owner(self.clock.now(), "call change", pid, f"Booked: {mine['text']}. They now ask for: {slot['text'] if slot else 'another time'}")
             self._send(pid, f"{job['id']}:{i}", f"Your call is in the calendar for {mine['text']}. I cannot move it myself, so I have asked the owner to change it. "
                        "Until you hear from us, that time stands.", None, agent["id"], job["id"])
+            return "stop"
+        said = " ".join(m["body"] for m in self.store.q("SELECT body FROM messages WHERE prospect=? AND dir='out'", pid))
+        ask = [QUALIFY[k][1] for k in self._unknown(pid) if k not in asked_in(said)]
+        if slot and ask and not mine:                          # we ask once before a booking; any reply after that can be booked
+            self.store.put(f"wants:{pid}", slot["id"])
+            self._send(pid, f"{job['id']}:{i}", f"{slot['text']} is open. Before I book it, could you tell me " + ", ".join(ask) + "?", None, agent["id"], job["id"])
             return "stop"
         if slot and self.services.book(f"{pid}:call", slot["id"], pid):
             self.store.put(f"call:{pid}", {"job": job["id"], "text": slot["text"]})

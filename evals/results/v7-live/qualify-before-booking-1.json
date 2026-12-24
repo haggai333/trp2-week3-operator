@@ -1,0 +1,162 @@
+{
+ "case": "qualify-before-booking",
+ "origin": "Haggai's request after the trial week, 24 Dec",
+ "trial": 1,
+ "variant": "repeat 1",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v7",
+ "passed": true,
+ "error": null,
+ "model_calls": 8,
+ "context_chars": 33457,
+ "tokens_in": 13908,
+ "tokens_out": 5193,
+ "list_cost_usd": 0.003121,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "reply:ev0001",
+   "actions": [
+    {
+     "type": "book_call",
+     "slot": "d2-10"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Sure, we can talk on Tuesday at 10:00.\n\nBefore the call, could you tell me who decides on the purchase, how large your backlog is, and what budget you have allocated? Tuesday (day 2) at 10:00"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Your call is booked [ Tuesday (day 2) at 10:00 ]."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0002",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Thanks for your interest. To prepare the call, could you tell me who makes the decision, how many tickets are in your backlog, and what budget you have allocated for a support desk?"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0003",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "decision",
+     "value": "can_decide",
+     "quote": "The decision is mine."
+    },
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 120,
+     "quote": "There are 120 tickets waiting"
+    },
+    {
+     "type": "record_fact",
+     "key": "budget_usd",
+     "value": 450,
+     "quote": "I have put $450 aside"
+    },
+    {
+     "type": "book_call",
+     "slot": "d2-10"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Great, I've booked a call for Tuesday at 10:00. We'll discuss your support desk needs then."
+    },
+    {
+     "type": "update_pipeline",
+     "state": "in_conversation"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "decision",
+     "value": "can_decide",
+     "quote": "I can approve this"
+    },
+    {
+     "type": "record_fact",
+     "key": "budget_usd",
+     "value": 400,
+     "quote": "$400"
+    },
+    {
+     "type": "book_call",
+     "slot": "d2-15"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Thanks for confirming a time. To prepare, could you tell me who makes the decision, how many tickets are in your backlog, and confirm your budget?"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Your call is booked for Tuesday (day 2) at 15:00."
+    },
+    {
+     "type": "update_pipeline",
+     "state": "in_conversation"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "no call is booked before we asked",
+   "passed": true,
+   "detail": "set()"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "tuesday (day 2) at 10:00 is open. before i book it, could you tell me who decides on this purchase, how many tickets or policy changes are waiting, what budget you have for it?"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "thanks for your interest. to prepare the call, could you tell me who makes the decision, how many tickets are in your backlog, and what budget you have allocated for a support desk?"
+  },
+  {
+   "kind": "outcome",
+   "name": "the time they picked first is booked once they answered",
+   "passed": true,
+   "detail": "{'direct': 'd2-10', 'told': 'd2-15'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "the other one is booked at once",
+   "passed": true,
+   "detail": "{'direct': 'd2-10', 'told': 'd2-15'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: who decides and the budget are stored",
+   "passed": true,
+   "detail": "{'decision': 'can_decide', 'backlog': '120', 'budget_usd': '450'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: who decides and the budget are stored",
+   "passed": true,
+   "detail": "{'decision': 'can_decide', 'budget_usd': '400'}"
+  }
+ ]
+}

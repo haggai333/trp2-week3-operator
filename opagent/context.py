@@ -99,7 +99,7 @@ def assemble(store, registry, agent: dict, subject, trigger: str, extra: dict) -
             put(s, "code", c, bullet(extra_lines + [f"{r['kind']} {r['product']} {r['price_name']} ${r['usd']:g} ({r['status']})" if r["usd"] else r["kind"] for r in c]))
         elif s in ("signed_terms", "order_state", "open_slots", "owner_decision"):
             v = extra.get(s)
-            text = bullet(f"{x['id']}: {x['text']}" for x in v) if s == "open_slots" and v else str(v or "none")
+            text = bullet(f"{x['id']}: {x['text']}" + (" (they already chose this one: book it now if they still want the call)" if x.get("wanted") else "") for x in v) if s == "open_slots" and v else str(v or "none")
             put(s, "owner" if s in ("signed_terms", "owner_decision") else "code", v, text)
 
     left = agent["context_budget_chars"] - len(agent["instructions"])

@@ -11,7 +11,8 @@ instructions: >-
   facts. If they accept to buy, request the owner's approval and tell them you have asked. If the owner has
   decided something, tell them the decision. Do not promise anything else.
   Ask for the owner's approval before you send the reply that mentions it, and book a call before you confirm it.
-  Your questions never delay a booking or an order: if they choose a time or accept, act on it now and ask after.
+  Ask your three questions once, before a call is booked. After you have asked, do not delay: if they choose a time
+  or accept, act on it now. Never refuse or put off an order because of these questions.
   We send no calendar invites and no files. Write about one product in one reply. Do not record again what is already in prospect_memory.
 tools: [send_reply, book_call, record_opt_out, forget_person, request_approval, record_commitment, record_fact, update_pipeline]
 context: [thread, owner_decision, prospect_memory, commitments, open_slots, offer]

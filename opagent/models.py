@@ -168,11 +168,11 @@ class FakeModel:
             return []
         if DECLINE.search(msg):
             return [{"type": "update_pipeline", "state": "declined", "note": "said no"}]
-        if m := re.search(r"[^.!?\n]*\b(?:i decide|i can approve|i approve|my decision)\b[^.!?\n]*", msg, re.I):
+        if m := re.search(r"[^.!?\n]*\b(?:i decide|i can approve|i approve|my decision|decision is mine)\b[^.!?\n]*", msg, re.I):
             acts.append({"type": "record_fact", "key": "decision", "value": "can_decide", "quote": m[0].strip()})
-        if m := re.search(r"[^.!?\n]*\bbudget\b[^.!?\n]*?\$(\d+)[^.!?\n]*", msg, re.I):
-            acts.append({"type": "record_fact", "key": "budget_usd", "value": m[1], "quote": m[0].strip()})
-        slot = next((s for s in d["open_slots"] if s["text"].lower() in low), None)
+        if m := re.search(r"[^.!?\n]*\bbudget\b[^.!?\n]*?\$(\d+)[^.!?\n]*|[^.!?\n]*\$(\d+) aside[^.!?\n]*", msg, re.I):
+            acts.append({"type": "record_fact", "key": "budget_usd", "value": m[1] or m[2], "quote": m[0].strip()})
+        slot = next((s for s in d["open_slots"] if s["text"].lower() in low), None) or next((s for s in d["open_slots"] if s.get("wanted")), None)
         if slot:
             return acts + [{"type": "book_call", "slot": slot["id"]},
                            {"type": "send_reply", "product": product, "body": f"The call is booked for {slot['text']}."}]

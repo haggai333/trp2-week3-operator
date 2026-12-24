@@ -153,3 +153,37 @@ def test_a_chosen_time_and_a_yes_are_not_left_waiting(quoted):
         ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": slots})
         found = " ".join(problems(ctx, ask, w.registry.products()))
         assert (word in found) if word else not found
+
+
+@pytest.mark.parametrize("later,placed", [("Please hold off, my partner is against it.", False), ("One question: is it hosted?", True), (None, True),
+                                          ("Please wait with that.|Fine, go ahead now.", True)])
+def test_a_yes_taken_back_stops_the_order(quoted, later, placed):
+    w = quoted
+    w.reply(M, "We accept, go ahead.")
+    w.run(hours=1)
+    for x in (later or "").split("|") if later else []:
+        w.reply(M, x)
+        w.run(hours=1)
+    for a in w.pending():
+        w.sandbox.decide(a["id"], "approved")
+    w.run(hours=3)
+    assert bool(w.sandbox.rows("SELECT 1 FROM orders")) == placed
+
+
+@pytest.mark.parametrize("text,means", [
+    ("Please wipe whatever info you have on us.", "forget"), ("Remove my address from your list.", "unsure"), ("Delete the second question, what is the price?", "answer"),
+    ("What does it cost? In any case, no more newsletters.", "unsure"), ("Quanto costa il progetto pilota?", "unsure"), ("Price for pilot desk?", "answer")])
+def test_reading_more_kinds_of_replies(text, means):
+    from opagent.policy import read_reply
+    assert read_reply(text) == means
+
+
+def test_the_three_questions_come_before_a_booking_and_only_once(quoted):
+    w = quoted
+    slot = w.sandbox.slots()[0]
+    w.reply(M, f"{slot['text']} works for me.")
+    w.run(hours=1)
+    assert not w.sandbox.rows("SELECT 1 FROM bookings") and "budget" in w.mails(M)[-1]["body"]
+    w.reply(M, "I would rather discuss that on the call.")
+    w.run(hours=1)
+    assert w.sandbox.rows("SELECT slot FROM bookings")[0]["slot"] == slot["id"]

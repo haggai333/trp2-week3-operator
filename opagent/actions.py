@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from .policy import WITHDRAWS
+
 FACT_KEYS = ("decision", "backlog", "budget_usd")
 DECISION = ("can_decide", "can_bring_decider", "no_route")
 
@@ -28,6 +30,21 @@ SPEC = {
     "send_order_update": (("product", "body"), "Tell the customer the state of the order. product = the product id in the terms or the order state."),
 }
 ACCEPTS = re.compile(r"\b(?:(?:i|we) accept|go ahead|sign us up|we'?ll take it|(?:i|we)(?:'d| would) like to order|ready for the pilot)\b", re.I)
+# What makes a call qualified (GOAL.md): fact -> how the question is recognised in our text, and how code asks it.
+QUALIFY = {"decision": (re.compile(r"\b(?:deci\w+|approv\w+|sign\w* off)\b", re.I), "who decides on this purchase"),
+           "backlog": (re.compile(r"\b(?:backlog|how many|tickets)\b", re.I), "how many tickets or policy changes are waiting"),
+           "budget_usd": (re.compile(r"\bbudget\b", re.I), "what budget you have for it")}
+# Words in their message that probably hold one of these facts.
+TELLS = {"decision": re.compile(r"\b(?:i|we)(?: can| could)? (?:decide|approve|sign off)\b|\bmy (?:decision|call)\b|\bdecision is\b|\bdecides\b", re.I),
+         "backlog": re.compile(r"\b\d+ (?:open |waiting |policy )?(?:tickets|changes|messages)\b|\bbacklog of (?:about |around )?\d", re.I),
+         "budget_usd": re.compile(r"\bbudget\b[^.!?\n]*\d|\d[^.!?\n]*\b(?:budget|aside|to spend)\b", re.I)}
+
+
+def asked_in(text: str) -> set:
+    questions = " ".join(re.findall(r"[^.!?\n]*\?", text))
+    return {k for k, (rx, _) in QUALIFY.items() if rx.search(questions)}
+
+
 PLACEHOLDERS = ("In a body never type a price, evidence or a limit yourself. Write {price:<price name>}, {claim:<E id>} or {limit:<N id>}, using only names listed under that "
                 "product, and code fills in the exact words. Offer a call time only as {slot:<slot id>}. A {claim:..} or {limit:..} is a full sentence of its own.")
 
@@ -68,9 +85,14 @@ def problems(ctx, actions: list[dict], products: dict) -> list[str]:
     if ctx.agent["id"] == "conversation" and not ctx.data.get("owner_decision"):
         newest = next((m["body"] for m in reversed(ctx.data.get("thread") or []) if m["dir"] == "in"), "")
         chosen = [s for s in ctx.data.get("open_slots") or [] if s["text"].lower() in newest.lower()]
+        chosen = chosen or [s for s in ctx.data.get("open_slots") or [] if s.get("wanted")]
         if len(chosen) == 1 and "book_call" not in done:
-            out.append(f"they chose an open time: add book_call with slot {chosen[0]['id']}. Your own questions must not delay a booking")
-        if ACCEPTS.search(newest) and "request_approval" not in done:
+            out.append(f"they chose an open time: add book_call with slot {chosen[0]['id']}. Code asks what is still unknown")
+        known = set(ctx.data.get("prospect_memory") or {}) | {a.get("key") for a in actions if a.get("type") == "record_fact"}
+        for key, rx in TELLS.items():
+            if key not in known and rx.search(newest):
+                out.append(f"their message seems to tell the {key}: add record_fact with key {key}, unless it does not")
+        if ACCEPTS.search(newest) and not WITHDRAWS.search(newest) and "request_approval" not in done:
             out.append("they seem to accept to buy: add request_approval with kind pilot_order. Your own questions must not delay an order. Leave it out only if they accept something else")
     if ctx.agent["id"] == "conversation" and not done & {"send_reply", "record_opt_out", "forget_person"} and not any(a.get("state") == "declined" for a in actions):
         out.append("the prospect gets no answer: add a send_reply")
@@ -90,8 +112,8 @@ def tidy(actions: list[dict], ctx, products: dict) -> list[dict]:
             body = re.sub(r"\{slot:([^}]*)\}|\b(d\d+-\d+)\b", lambda m: slots.get(m[1] or m[2], m[0]), body)
             a = {**a, "body": body}
         out.append(a)
-    # A booking and a request come before the text that speaks about them, so a failure can still change the text.
-    return sorted(out, key=lambda a: a.get("type") in ("send_reply", "update_pipeline"))
+    # Facts come first, so that a booking sees them. A booking and a request come before the text that speaks about them, so a failure can still change the text.
+    return sorted(out, key=lambda a: 0 if a.get("type") == "record_fact" else 2 if a.get("type") in ("send_reply", "update_pipeline") else 1)
 
 
 def squash(text) -> str:
