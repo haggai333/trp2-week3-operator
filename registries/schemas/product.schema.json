@@ -1,0 +1,13 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,
+ "required":["id","name","delivers","fit","prices","price_version","delivery","capacity","claims","limits","templates"],
+ "properties":{
+  "id":{"type":"string","pattern":"^[a-z0-9-]+$"},"name":{"type":"string"},"delivers":{"type":"string"},
+  "fit":{"type":"object","additionalProperties":false,"required":["summary","signs"],"properties":{"summary":{"type":"string"},"signs":{"type":"array","minItems":1,"items":{"type":"string"}}}},
+  "prices":{"type":"object","minProperties":1,"additionalProperties":{"type":"object","additionalProperties":false,"required":["usd","for"],"properties":{"usd":{"type":"number","exclusiveMinimum":0},"for":{"type":"string"}}}},
+  "price_version":{"type":"integer","minimum":1},
+  "delivery":{"type":"object","additionalProperties":false,"required":["channel","order_price"],"properties":{"channel":{"enum":["factory-contract-v1","owner-queue"]},"order_price":{"type":"string"}}},
+  "capacity":{"type":"object","additionalProperties":false,"required":["count","per"],"properties":{"count":{"type":"integer","minimum":1},"per":{"enum":["at-once","week"]}}},
+  "claims":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","text","evidence","commit"],
+   "properties":{"id":{"type":"string","pattern":"^E[0-9]+$"},"text":{"type":"string"},"evidence":{"type":"array","minItems":1,"items":{"type":"string"}},"commit":{"const":"f006f74"}}}},
+  "limits":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["id","text"],"properties":{"id":{"type":"string","pattern":"^N[0-9]+$"},"text":{"type":"string"}}}},
+  "templates":{"type":"object","required":["first","follow_up"],"additionalProperties":{"type":"object","additionalProperties":false,"required":["approved","body"],"properties":{"approved":{"type":"boolean"},"body":{"type":"string"}}}}}}

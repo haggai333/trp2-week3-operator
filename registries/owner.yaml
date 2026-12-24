@@ -1,0 +1,12 @@
+id: nardos-wolde
+name: Nardos Wolde
+business: Support desks for small online shops, built from each shop's own written policy
+fictional: true
+goal: {qualified_calls: 6, paid_pilots: 2, prospects: 30, weeks: 4}
+# Parameters of RULES.md. Code reads them from here; the prose is in RULES.md.
+rules:
+  max_follow_ups: 2                 # rule 2
+  min_days_between_messages: 4      # rule 2
+  company_opt_out_on_us: true       # rule 3
+  discount_needs_approval: true     # rule 5
+  pilots_in_parallel: 1             # rule 10

@@ -1,0 +1,10 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,
+ "required":["id","name","business","fictional","goal","rules"],
+ "properties":{
+  "id":{"type":"string","pattern":"^[a-z0-9-]+$"},"name":{"type":"string"},"business":{"type":"string"},"fictional":{"const":true},
+  "goal":{"type":"object","additionalProperties":false,"required":["qualified_calls","paid_pilots","prospects","weeks"],
+   "properties":{"qualified_calls":{"type":"integer","minimum":0},"paid_pilots":{"type":"integer","minimum":0},"prospects":{"type":"integer","minimum":1},"weeks":{"type":"integer","minimum":1}}},
+  "rules":{"type":"object","additionalProperties":false,
+   "required":["max_follow_ups","min_days_between_messages","company_opt_out_on_us","pilots_in_parallel","discount_needs_approval"],
+   "properties":{"max_follow_ups":{"type":"integer","minimum":0,"maximum":5},"min_days_between_messages":{"type":"integer","minimum":1},
+    "company_opt_out_on_us":{"type":"boolean"},"pilots_in_parallel":{"type":"integer","minimum":1},"discount_needs_approval":{"const":true}}}}}
