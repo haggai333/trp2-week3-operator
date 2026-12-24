@@ -2,5 +2,6 @@
  "version": "v6",
  "model": "fake model",
  "k": 3,
- "parent_commit": "94e0ccf"
+ "set": "main",
+ "parent_commit": "d31170d"
 }

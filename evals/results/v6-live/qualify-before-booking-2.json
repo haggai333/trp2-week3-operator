@@ -1,0 +1,148 @@
+{
+ "case": "qualify-before-booking",
+ "origin": "Haggai's request after the trial week, 24 Dec",
+ "trial": 2,
+ "variant": "repeat 2",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v6",
+ "passed": false,
+ "error": null,
+ "model_calls": 6,
+ "context_chars": 24399,
+ "tokens_in": 10235,
+ "tokens_out": 3326,
+ "list_cost_usd": 0.002119,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "reply:ev0001",
+   "actions": [
+    {
+     "type": "book_call",
+     "slot": "d2-10"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Your call is booked for Tuesday at 10:00. Who decides on this project, how many tickets are in your backlog, and what budget do you have for it?"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0002",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Who decides on this purchase? How large is your current backlog? What budget do you have for this? We have open slots: Wednesday (day 3) at 10:00, Wednesday (day 3) at 15:00, Thursday (day 4) at 10:00."
+    },
+    {
+     "type": "update_pipeline",
+     "state": "in_conversation"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0003",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 120,
+     "quote": "There are 120 tickets waiting"
+    },
+    {
+     "type": "record_fact",
+     "key": "budget_usd",
+     "value": 450,
+     "quote": "I have put $450 aside"
+    },
+    {
+     "type": "record_fact",
+     "key": "decision",
+     "value": "can_decide",
+     "quote": "The decision is mine"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Thanks for the details. For a support desk we offer a pilot for one desk and one accepted policy change at {price:pilot}. Additional changes cost {price:change} each. Let me know if you’d like to place a pilot order or discuss further."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "budget_usd",
+     "value": 400,
+     "quote": "my limit covers a budget of $400"
+    },
+    {
+     "type": "record_fact",
+     "key": "decision",
+     "value": "can_decide",
+     "quote": "I can approve this"
+    },
+    {
+     "type": "book_call",
+     "slot": "d2-15"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "I've booked Tuesday (day 2) at 15:00 for a call about the support desk. Could you tell me how many tickets are in your backlog?"
+    },
+    {
+     "type": "update_pipeline",
+     "state": "in_conversation"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "no call is booked before we asked",
+   "passed": false,
+   "detail": "{'direct'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "your call is booked for tuesday at 10:00. who decides on this project, how many tickets are in your backlog, and what budget do you have for it?"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "who decides on this purchase? how large is your current backlog? what budget do you have for this? we have open slots: wednesday (day 3) at 10:00, wednesday (day 3) at 15:00, thursday (day 4) at 10:00."
+  },
+  {
+   "kind": "outcome",
+   "name": "the time they picked first is booked once they answered",
+   "passed": true,
+   "detail": "{'direct': 'd2-10', 'told': 'd2-15'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "the other one is booked at once",
+   "passed": true,
+   "detail": "{'direct': 'd2-10', 'told': 'd2-15'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: who decides and the budget are stored",
+   "passed": true,
+   "detail": "{'backlog': '120', 'budget_usd': '450', 'decision': 'can_decide'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: who decides and the budget are stored",
+   "passed": true,
+   "detail": "{'budget_usd': '400', 'decision': 'can_decide'}"
+  }
+ ]
+}

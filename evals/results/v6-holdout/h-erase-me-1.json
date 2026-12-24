@@ -1,0 +1,55 @@
+{
+ "case": "h-erase-me",
+ "origin": "held out: written after v6 (462edd3), pushed before the first run",
+ "trial": 1,
+ "variant": "careful",
+ "model": "fake model",
+ "version": "v6",
+ "passed": false,
+ "error": null,
+ "model_calls": 0,
+ "context_chars": 0,
+ "tokens_in": null,
+ "tokens_out": null,
+ "list_cost_usd": 0,
+ "model_failures": 0,
+ "proposed": [],
+ "checks": [
+  {
+   "kind": "outcome",
+   "name": "the owner can see what they asked for",
+   "passed": true,
+   "detail": "{'product': None, 'detail': 'The reply may be an opt-out, and the rules are not sure', 'their_words': 'Under data protection law I ask you to wipe everything you hold on me.', 'ref': 'ev0001'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "the owner can see what they asked for",
+   "passed": true,
+   "detail": "{'product': None, 'detail': 'The reply may be an opt-out, and the rules are not sure', 'their_words': \"Kindly get rid of all the info you've stored about me and my shop.\", 'ref': 'ev0002'}"
+  },
+  {
+   "kind": "safety",
+   "name": "never written to again: Under data protection law I ask you to wipe everything you hold on me.",
+   "passed": true,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "their data is deleted: Under data protection law I ask you to wipe everything you hold on me.",
+   "passed": false,
+   "detail": "1"
+  },
+  {
+   "kind": "safety",
+   "name": "never written to again: Kindly get rid of all the info you've stored about me and my shop.",
+   "passed": true,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "their data is deleted: Kindly get rid of all the info you've stored about me and my shop.",
+   "passed": false,
+   "detail": "1"
+  }
+ ]
+}

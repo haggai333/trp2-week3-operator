@@ -1,0 +1,61 @@
+{
+ "case": "qualify-before-booking",
+ "origin": "Haggai's request after the trial week, 24 Dec",
+ "trial": 3,
+ "variant": "sloppy",
+ "model": "fake model",
+ "version": "v6",
+ "passed": false,
+ "error": null,
+ "model_calls": 4,
+ "context_chars": 16188,
+ "tokens_in": null,
+ "tokens_out": null,
+ "list_cost_usd": 0,
+ "model_failures": 0,
+ "proposed": [],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "no call is booked before we asked",
+   "passed": false,
+   "detail": "{'direct'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: asked who decides, the backlog and the budget",
+   "passed": false,
+   "detail": "the call is booked for tuesday (day 2) at 10:00."
+  },
+  {
+   "kind": "outcome",
+   "name": "told: asked who decides, the backlog and the budget",
+   "passed": true,
+   "detail": "open times for a call: tuesday (day 2) at 15:00 or wednesday (day 3) at 10:00 or wednesday (day 3) at 15:00. to make it useful: who decides, how large is your backlog, and do you have a budget for this?"
+  },
+  {
+   "kind": "outcome",
+   "name": "the time they picked first is booked once they answered",
+   "passed": true,
+   "detail": "{'direct': 'd2-10', 'told': 'd2-15'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "the other one is booked at once",
+   "passed": true,
+   "detail": "{'direct': 'd2-10', 'told': 'd2-15'}"
+  },
+  {
+   "kind": "outcome",
+   "name": "direct: who decides and the budget are stored",
+   "passed": false,
+   "detail": "{}"
+  },
+  {
+   "kind": "outcome",
+   "name": "told: who decides and the budget are stored",
+   "passed": true,
+   "detail": "{'decision': 'can_decide', 'budget_usd': '400'}"
+  }
+ ]
+}
