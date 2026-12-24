@@ -2,7 +2,7 @@
 An agent system that finds small online shops, writes to them, answers with evidence, books calls and orders a pilot when the owner approves it.
 **Every company, person, price and message is simulated. No message leaves the local sandbox.**
 
-Status: v2, in progress. All results so far come from the **fake model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
+Status: v2, in progress. Every result names the model that made it: the **fake model** or a **real model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
 
 ## Start
 ```bash
@@ -13,7 +13,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/measure_kill_switch.py                # stop time of the kill switch
 .venv/bin/python scripts/secret_scan.py                        # before every push
 ```
-`--model live` needs `GROQ_API_KEY` (Groq) and, as a fallback, `GEMINI_API_KEY` in `.env`. It has not been run yet.
+`--model live` needs `GROQ_API_KEY` and, as the fallback, `OPENROUTER_API_KEY` in `.env`. Both serve the open model `gpt-oss-120b`.
 
 ## Where things are
 | Path | What |
@@ -28,4 +28,4 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ## Own parts and credits
 Written by Haggai Alehegn with Claude Code (Anthropic) as a coding assistant; see the commit trailers. No agent framework is used.
-Libraries: `httpx`, `jsonschema`, `PyYAML`, `python-dotenv`, `pytest`. Model providers for live runs: Groq and Google Gemini. Sim Hours is 10 Academy's platform.
+Libraries: `httpx`, `jsonschema`, `PyYAML`, `python-dotenv`, `pytest`. Model providers for live runs: Groq and OpenRouter. Sim Hours is 10 Academy's platform.

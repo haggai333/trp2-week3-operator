@@ -26,9 +26,12 @@ def trial(case, k, version, model, out):
         (out / "traces").mkdir(parents=True, exist_ok=True)
         (out / "traces" / f"{case}-{k + 1}.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines))
     think = [x for x in lines if x["action"] == "think"]
-    res = {"case": case, "origin": origin, "trial": k + 1, "variant": name, "model": "fake model" if model == "fake" else sorted({x["model"] for x in think}),
+    res = {"case": case, "origin": origin, "trial": k + 1, "variant": name, "model": "fake model" if model == "fake" else "real model: " + ", ".join(sorted({x["model"] for x in think})),
            "version": version, "passed": bool(checks) and error is None and all(x[2] for x in checks), "error": error, "model_calls": len(think),
            "context_chars": sum(x["context_chars"] for x in think), "tokens_in": None if model == "fake" else sum(x["tokens_in"] or 0 for x in think),
+           "tokens_out": None if model == "fake" else sum(x["tokens_out"] or 0 for x in think),
+           "list_cost_usd": 0 if model == "fake" else round(sum(x["list_cost_usd"] or 0 for x in think), 6), "model_failures": sum("ModelError" in str(x.get("reason")) for x in lines),
+           "proposed": [] if model == "fake" else [{"job": r["id"], "actions": json.loads(r["actions"])} for r in w.store.q("SELECT id,actions FROM jobs WHERE actions IS NOT NULL")],
            "checks": [dict(zip(("kind", "name", "passed", "detail"), x)) for x in checks]}
     (out / f"{case}-{k + 1}.json").write_text(json.dumps(res, indent=1, ensure_ascii=False) + "\n")
     return res
@@ -47,13 +50,14 @@ def main():
     out = a.out or ROOT / "evals" / "results" / (a.version if a.model == "fake" else f"{a.version}-live")
     out.mkdir(parents=True, exist_ok=True)
     todo = [(c, k) for c in ([a.case] if a.case else CASES) for k in range(a.k)]
-    with ProcessPoolExecutor(3 if a.model == "fake" else 1) as ex:
+    with ProcessPoolExecutor(3 if a.model == "fake" else 5) as ex:
         for f in [ex.submit(trial, c, k, a.version, a.model, out) for c, k in todo]:
             f.result()
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    (out / "run.json").write_text(json.dumps({"version": a.version, "model": "fake model" if a.model == "fake" else "live", "k": a.k, "parent_commit": commit}, indent=1) + "\n")
-    from .summarize import main as summarize
-    summarize()
+    (out / "run.json").write_text(json.dumps({"version": a.version, "model": "fake model" if a.model == "fake" else "real model", "k": a.k, "parent_commit": commit}, indent=1) + "\n")
+    if not a.out:
+        from .summarize import main as summarize
+        summarize()
 
 
 if __name__ == "__main__":

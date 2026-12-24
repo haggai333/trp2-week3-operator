@@ -1,6 +1,6 @@
 # Claims and known gaps
 ## Not built, or not enforced
-1. **No real language model has run in this system yet.** Every eval, test and trial run so far used the fake model: a keyword reader. Those results test the code around the model, not how well a model reads or writes. The code for live models exists and is untested.
+1. **v1 and v2 do not work with a real model.** In the live baselines (`evals/results/v1-live`, `v2-live`) the model opted out people who had only asked a question, and often failed to record a fit. Many safety checks in those runs passed only because nothing was sent. The fake model had not shown any of this.
 2. **Sim Hours is not connected.** The operator contract has not been read ([docs/operator-contract.md](docs/operator-contract.md)). `adapters/simhours.py` refuses to start.
 3. **The official four-week sales week has not been run.** The runner works, but the forecast (gate B2) does not exist yet, and `--official` refuses to start without it. So there is no `RESULTS.md`, no weekly memory snapshot and no score against the goal.
 4. **Rule 7 is only partly enforced.** Claims, limits and prices that the code inserts are exact, and a short list of unproven phrases is blocked. A false statement in the model's own words, without a number or a listed phrase, is not caught.

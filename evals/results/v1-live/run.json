@@ -1,0 +1,7 @@
+{
+ "version": "v1",
+ "model": "real model",
+ "k": 3,
+ "parent_commit": "97d16f6",
+ "note": "v1 code from commit 97d16f6. Only the model provider file, the eval cases and the eval runner are newer."
+}

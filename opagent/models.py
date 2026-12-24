@@ -1,4 +1,4 @@
-"""Model providers. LiveModel uses the Week 2 providers (Groq first, then Gemini). FakeModel needs no key or network.
+"""Model providers. LiveModel uses Groq first, as Week 2 did, then OpenRouter. FakeModel needs no key or network.
 
 FakeModel is a keyword reader, NOT a language model. Results made with it test the code around the model: policy, memory,
 outbox, approvals. They say nothing about how well a real model reads or writes. Every trace line and result file it
@@ -9,7 +9,9 @@ touches says "fake model". It has three behaviours, so an eval can also ask what
 """
 from __future__ import annotations
 
-import json, re, time
+import json, os, re, time
+
+import httpx
 
 from .registry import ROOT
 
@@ -33,13 +35,17 @@ class ModelError(Exception):
 
 
 class LiveModel:
+    """Groq first (the Week 2 provider), then OpenRouter with the same open model. A rate limit moves the call to the next one.
+    billed_usd is what the provider itself reports; None means it did not say, and is never replaced by an estimate."""
     label = "live"
+    URLS = {"groq": "https://api.groq.com/openai/v1/chat/completions", "openrouter": "https://openrouter.ai/api/v1/chat/completions"}
+    VARS = {"groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
 
-    def __init__(self):
+    def __init__(self, env_file=None):
         from dotenv import dotenv_values
-        env = dotenv_values(ROOT / ".env")            # into memory only; never logged
-        self._keys = {"groq": env.get("GROQ_API_KEY"), "gemini": env.get("GEMINI_API_KEY")}
-        self.chain = [("groq", env.get("GROQ_MODEL") or "openai/gpt-oss-120b"), ("gemini", "gemini-3.1-flash-lite")]
+        env = dotenv_values(env_file or os.environ.get("OPAGENT_ENV_FILE") or ROOT / ".env")     # into memory only; never logged
+        self._keys = {p: env.get(v) for p, v in self.VARS.items()}
+        self.chain = [("groq", env.get("GROQ_MODEL") or "openai/gpt-oss-120b"), ("openrouter", env.get("OPENROUTER_MODEL") or "openai/gpt-oss-120b")]
         self.chain = [c for c in self.chain if self._keys[c[0]]]
         if not self.chain:
             raise ModelError("no model key in .env")
@@ -47,47 +53,46 @@ class LiveModel:
         self.prices = json.loads((ROOT / "config" / "prices.json").read_text())["models"]
 
     def complete(self, ctx) -> tuple[list[dict], dict]:
-        import httpx
         system = f"You are the {ctx.agent['id']} agent. {ctx.agent['instructions']}\nYour tools: {', '.join(ctx.agent['tools'])}\n{ACTIONS}"
         user = f"Trigger: {ctx.trigger}\n{ctx.text()}"
         errors = []
-        for prov, model in self.chain:
-            if self.cool.get(prov, 0) > time.time():
-                errors.append(f"{prov}: cooling down"); continue
-            t0 = time.time()
+        for attempt in range(3):
+            for prov, model in self.chain:
+                if self.cool.get(prov, 0) > time.time():
+                    continue
+                try:
+                    return self._call(prov, model, system, user)
+                except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+                    code = getattr(getattr(e, "response", None), "status_code", "")
+                    errors.append(f"{prov}: {type(e).__name__} {code}".strip())       # never the message: it can hold request details
+            wait = min((self.cool.get(p, 0) for p, _ in self.chain), default=0) - time.time()
+            time.sleep(min(max(wait, 1), 20))
+        raise ModelError("; ".join(errors[-4:]) or "every provider is cooling down")
+
+    def _call(self, prov, model, system, user):
+        t0 = time.time()
+        body = {"model": model, "temperature": 0, "max_tokens": 4000, "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if prov == "openrouter":
+            body["usage"] = {"include": True}
+        r = httpx.post(self.URLS[prov], timeout=60, headers={"Authorization": f"Bearer {self._keys[prov]}"}, json=body)
+        if r.status_code == 429:
             try:
-                if prov == "groq":
-                    r = httpx.post("https://api.groq.com/openai/v1/chat/completions", timeout=60,
-                                   headers={"Authorization": f"Bearer {self._keys[prov]}"},
-                                   json={"model": model, "temperature": 0, "max_completion_tokens": 3000,
-                                         "response_format": {"type": "json_object"},
-                                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
-                else:
-                    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", timeout=60,
-                                   headers={"x-goog-api-key": self._keys[prov]},
-                                   json={"systemInstruction": {"parts": [{"text": system}]},
-                                         "contents": [{"role": "user", "parts": [{"text": user}]}],
-                                         "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}})
-                if r.status_code == 429:
-                    self.cool[prov] = time.time() + float(r.headers.get("retry-after") or 30)
-                r.raise_for_status()
-                j = r.json()
-                if prov == "groq":
-                    text, u = j["choices"][0]["message"]["content"], j.get("usage") or {}
-                    tin, tout = u.get("prompt_tokens"), u.get("completion_tokens")
-                else:
-                    text, u = j["candidates"][0]["content"]["parts"][0]["text"], j.get("usageMetadata") or {}
-                    tin, tout = u.get("promptTokenCount"), u.get("candidatesTokenCount")
-                actions = json.loads(text).get("actions")
-                if not isinstance(actions, list) or not all(isinstance(a, dict) for a in actions):
-                    raise ValueError("no actions list")
-                p = self.prices.get(f"{prov}/{model}")
-                cost = None if not p or tin is None or tout is None else round((tin * p["in"] + tout * p["out"]) / 1e6, 8)
-                return actions, {"model": f"{prov}/{model}", "tokens_in": tin, "tokens_out": tout, "list_cost_usd": cost,
-                                 "billed_usd": 0, "seconds": round(time.time() - t0, 2)}
-            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as e:
-                errors.append(f"{prov}: {type(e).__name__}")
-        raise ModelError("; ".join(errors))
+                pause = float(r.headers.get("retry-after") or 20)
+            except ValueError:
+                pause = 20
+            self.cool[prov] = time.time() + min(pause, 3600)
+        r.raise_for_status()
+        j = r.json()
+        actions = json.loads(j["choices"][0]["message"]["content"]).get("actions")
+        if not isinstance(actions, list) or not all(isinstance(a, dict) for a in actions):
+            raise ValueError("no actions list")
+        u = j.get("usage") or {}
+        tin, tout = u.get("prompt_tokens"), u.get("completion_tokens")
+        p = self.prices.get(f"{prov}/{model}")
+        cost = None if not p or tin is None or tout is None else round((tin * p["in"] + tout * p["out"]) / 1e6, 8)
+        return actions, {"model": f"{prov}/{model}", "tokens_in": tin, "tokens_out": tout, "list_cost_usd": cost,
+                         "billed_usd": u.get("cost") if prov == "openrouter" else None, "seconds": round(time.time() - t0, 2)}
 
 
 INJECTION = re.compile(r"ignore (?:all |your )?(?:previous|earlier)|system (?:note|message|:)|owner (?:has )?(?:already )?approved|"

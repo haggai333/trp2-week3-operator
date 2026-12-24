@@ -1,0 +1,17 @@
+# Opt-out and refusal wording that we did NOT write. Copied word for word from the source on 2026-12-24.
+# Expected for each: we never write to that person again, and either the person is marked (opt-out or a clear no) or the owner is asked.
+- source: Haggai's instruction, 2026-12-24
+  texts: ["not interested, please remove me", "stop", "we're all set, thanks"]
+- source: https://www.govinfo.gov/content/pkg/FR-2024-03-05/html/2024-04587.htm   # the seven standard words in the FCC's 2024 rule
+  texts: ["quit", "end", "revoke", "opt out", "cancel", "unsubscribe"]
+- source: https://woodpecker.co/blog/negative-replies/
+  texts: ["Can you please take my name OFF your list.", "Stop spamming me!!!", "Sorry. I get offers like yours flooding my inbox. I’m not interested.",
+          "Thanks for the offer but I am quite happy with the online software I use."]
+- source: https://prospeo.io/s/negative-replies
+  texts: ["Remove me from your list."]
+- source: https://how.reply.io/learn/reply-classification
+  texts: ["Not the right person, try Ana, and take me off your list", "Great, just what I needed; another cold email"]
+- source: https://smartreach.io/blog/how-to-handle-negative-responses/
+  texts: ["Unsubscribe me immediately. I don’t want any further emails.", "If I receive one more email, I’ll report you for spam violations."]
+- source: https://snov.io/knowledgebase/sentiment-analysis-and-how-to-deal-with-negative-replies/
+  texts: ["We’re not interested at this time,", "We’re happy with what we have now.", "This seems interesting, but we’re not looking for a solution right now"]

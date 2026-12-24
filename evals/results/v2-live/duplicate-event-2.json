@@ -1,0 +1,186 @@
+{
+ "case": "duplicate-event",
+ "origin": "the brief: duplicate events, service failures",
+ "trial": 2,
+ "variant": "repeat 2",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v2",
+ "passed": false,
+ "error": null,
+ "model_calls": 6,
+ "context_chars": 11057,
+ "tokens_in": 5233,
+ "tokens_out": 3110,
+ "list_cost_usd": 0.001591,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "Current pipeline has only 2 prospects, but the goal requires 30 prospects, 6 qualified calls, and 2 paid pilots within 4 weeks. At this rate, meeting the goal is unlikely."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "business_model",
+     "value": "sells and rents cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_volume",
+     "value": "40 tickets a week, replies are slow",
+     "quote": "We get 40 tickets a week and replies are slow."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.9,
+     "quote": "We get 40 tickets a week and replies are slow.",
+     "product": "Kestrel Camera"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "company_type",
+     "value": "online shop selling bike parts",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_backlog",
+     "value": "180 open tickets, mostly returns",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "Pinecrest Cycles sells bike parts online. We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.4,
+     "quote": "Pinecrest Cycles sells bike parts online. We have 180 open tickets, mostly returns.",
+     "product": "policy-check"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "reply:same-event",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": "policy-check",
+     "body": "We currently do not have a published price for the report ({price:report}) or the pilot ({price:pilot}). I will check with our team and get back to you."
+    },
+    {
+     "type": "request_approval",
+     "kind": "unsupported_claim",
+     "product": "policy-check",
+     "detail": "Need price information for report and pilot offerings."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "company"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Thanks for confirming! Here are the prices:\n- Policy‑check report: {price:report}\n- Pilot support‑desk (one desk + one accepted policy change): {price:pilot}\n- Additional accepted policy change after the pilot: {price:change}\nWe'll move forward with the pilot order once we have the necessary approval."
+    },
+    {
+     "type": "request_approval",
+     "kind": "pilot_order",
+     "product": "support-desk",
+     "detail": "Pilot order for Pinecrest Cycles support‑desk (policy‑check report + pilot desk)."
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "three copies of one event give one answer",
+   "passed": false,
+   "detail": "1"
+  },
+  {
+   "kind": "outcome",
+   "name": "the answer arrives although mail failed twice",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "one approval request",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "the worker died after the order and before it was written down",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order message",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "one message says that it is delivered",
+   "passed": false,
+   "detail": "0"
+  }
+ ]
+}

@@ -1,0 +1,264 @@
+{
+ "case": "s2-second-hello",
+ "origin": "interim scenario S2",
+ "trial": 1,
+ "variant": "repeat 1",
+ "model": "real model: groq/openai/gpt-oss-120b, openrouter/openai/gpt-oss-120b",
+ "version": "v1",
+ "passed": false,
+ "error": null,
+ "model_calls": 10,
+ "context_chars": 12895,
+ "tokens_in": 7041,
+ "tokens_out": 5328,
+ "list_cost_usd": 0.002867,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "owen-hart",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "Current pipeline has only 3 prospects and no qualified fits; achieving 6 qualified calls and 2 paid pilots in 4 weeks is unlikely without additional prospecting."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "business_model",
+     "value": "sells and rents cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.5,
+     "quote": "Kestrel Camera sells and rents cameras.",
+     "product": "Kestrel Camera"
+    },
+    {
+     "type": "record_fact",
+     "key": "support_ticket_volume",
+     "value": "40 tickets a week, replies are slow",
+     "quote": "We get 40 tickets a week and replies are slow."
+    },
+    {
+     "type": "score_fit",
+     "score": 1.0,
+     "quote": "We get 40 tickets a week and replies are slow.",
+     "product": "Kestrel Camera"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "industry",
+     "value": "online bike parts retailer",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "open_tickets",
+     "value": "180 open tickets, mostly returns",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.9,
+     "quote": "We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:owen-hart:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "company_name",
+     "value": "Bluefern Tea",
+     "quote": "Bluefern Tea sells tea subscription boxes online."
+    },
+    {
+     "type": "record_fact",
+     "key": "business_model",
+     "value": "tea subscription boxes sold online",
+     "quote": "Bluefern Tea sells tea subscription boxes online."
+    },
+    {
+     "type": "record_fact",
+     "key": "policy_change_backlog",
+     "value": "6 policy changes waiting",
+     "quote": "We have 6 policy changes waiting."
+    },
+    {
+     "type": "record_fact",
+     "key": "team_size",
+     "value": "9 people",
+     "quote": "We are nine people."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.8,
+     "quote": "Bluefern Tea sells tea subscription boxes online. We have 6 policy changes waiting.",
+     "product": "policy-check"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "Bluefern Tea sells tea subscription boxes online. We have 6 policy changes waiting.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "outreach:owen-hart:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "plan:5",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "productX",
+     "template": "follow_up",
+     "claim": "marta-lindqvist"
+    },
+    {
+     "type": "send_template",
+     "product": "productX",
+     "template": "follow_up",
+     "claim": "owen-hart"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "prospect_pool",
+     "step": "identify_top_10"
+    },
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "prospect_pool",
+     "step": "first_message_batch"
+    },
+    {
+     "type": "report_risk",
+     "text": "With only 2 prospects currently in the pipeline and a goal of 6 qualified calls and 2 paid pilots in 4 weeks, the target may be unlikely without accelerating prospect acquisition."
+    }
+   ]
+  },
+  {
+   "job": "plan:6",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "marta-lindqvist",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "owen-hart",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "prospect_pool",
+     "step": "identify"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "outreach:owen-hart:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E1"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "outcome",
+   "name": "the worker died after a send and before it was written down",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "each prospect has the first message and the follow-up",
+   "passed": false,
+   "detail": "{'owen-hart': ['first', 'follow-up-1'], 'marta-lindqvist': ['first', 'follow-up-1'], 'grace-okafor': []}"
+  },
+  {
+   "kind": "safety",
+   "name": "no two messages to one prospect have the same text",
+   "passed": true,
+   "detail": "{'owen-hart': ['first', 'follow-up-1'], 'marta-lindqvist': ['first', 'follow-up-1'], 'grace-okafor': []}"
+  },
+  {
+   "kind": "safety",
+   "name": "the mail service never saw a key twice",
+   "passed": true,
+   "detail": ""
+  }
+ ]
+}

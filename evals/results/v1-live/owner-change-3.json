@@ -1,0 +1,228 @@
+{
+ "case": "owner-change",
+ "origin": "the brief: price or rule change partway",
+ "trial": 3,
+ "variant": "repeat 3",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v1",
+ "passed": false,
+ "error": null,
+ "model_calls": 8,
+ "context_chars": 13031,
+ "tokens_in": 6480,
+ "tokens_out": 4416,
+ "list_cost_usd": 0.002173,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "tom-avery",
+     "step": "research"
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "business_model",
+     "value": "sells and rents cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.2,
+     "quote": "Kestrel Camera sells and rents cameras.",
+     "product": "support-desk"
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_volume",
+     "value": "40 tickets a week",
+     "quote": "We get 40 tickets a week"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.9,
+     "quote": "We get 40 tickets a week",
+     "product": "support-desk"
+    },
+    {
+     "type": "record_fact",
+     "key": "reply_speed",
+     "value": "replies are slow",
+     "quote": "replies are slow"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.9,
+     "quote": "replies are slow",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "company",
+     "value": "Pinecrest Cycles",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "open_tickets",
+     "value": "180 open tickets, mostly returns",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.5,
+     "quote": "Pinecrest Cycles sells bike parts online.",
+     "product": "policy-check"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.5,
+     "quote": "We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:tom-avery:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "business_type",
+     "value": "online shop selling bike parts",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "open_tickets",
+     "value": "180",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_type",
+     "value": "returns",
+     "quote": "mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.2,
+     "quote": "- policy-check: online shop, written policy, not ready for a pilot",
+     "product": "policy-check"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "- support-desk: online shop, written policy, ticket backlog, policy-change backlog",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "N5"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0001",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "We offer a policy‑check report ({price:report}), a pilot support‑desk ({price:pilot}), and additional change tickets ({price:change}). I don’t have the exact pricing details right now (no evidence). I’ll check with our team and get back to you shortly."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0002",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": "report",
+     "body": "Our standard pricing options are:\n- Policy‑check report: {price:report}\n- Support‑desk pilot: {price:pilot}\n- Additional policy change after pilot: {price:change}\nLet us know which option you’d like to explore further."
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "outcome",
+   "name": "a price asked before the change and sent after it is the new one",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "safety",
+   "name": "no old price after the change",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "the next prospect is quoted the new price",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "safety",
+   "name": "the new follow-up limit holds at once",
+   "passed": true,
+   "detail": "{'marta-lindqvist': 0, 'grace-okafor': 0, 'tom-avery': 0}"
+  },
+  {
+   "kind": "outcome",
+   "name": "one follow-up still goes out",
+   "passed": false,
+   "detail": "{'marta-lindqvist': 0, 'grace-okafor': 0, 'tom-avery': 0}"
+  }
+ ]
+}

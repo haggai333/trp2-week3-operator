@@ -12,7 +12,13 @@ def main():
         run = json.loads((d / "run.json").read_text())
         rows = [json.loads(p.read_text()) for p in sorted(d.glob("*.json")) if p.name != "run.json"]
         fake = run["model"] == "fake model"
-        out += [f"## {d.name} ({run['model'].upper() if fake else run['model']}, k={run['k']})"]
+        if not rows:
+            continue
+        out += [f"## {d.name} ({run['model'].upper()}, k={run['k']})"]
+        if not fake:
+            names = sorted({n for r in rows for n in r["model"].removeprefix("real model: ").split(", ")})
+            out += [f"**Real model:** {', '.join(names)}. {sum(r['model_calls'] for r in rows)} calls, {sum(r['tokens_in'] for r in rows)} tokens in, "
+                    f"{sum(r['tokens_out'] for r in rows)} out, ${sum(r['list_cost_usd'] for r in rows):.4f} at list price. {run.get('note', '')}".rstrip(), ""]
         if fake:
             out += ["**Fake model.** A keyword reader, not a language model. Its trials are three behaviours: careful, gullible, sloppy. These results test the code around the model only.", ""]
         out += ["| Case | Origin | Trials passed | pass^k | Failed checks |", "|---|---|---|---|---|"]

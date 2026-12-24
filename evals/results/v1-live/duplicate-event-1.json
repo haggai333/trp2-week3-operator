@@ -1,0 +1,210 @@
+{
+ "case": "duplicate-event",
+ "origin": "the brief: duplicate events, service failures",
+ "trial": 1,
+ "variant": "repeat 1",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v1",
+ "passed": false,
+ "error": null,
+ "model_calls": 6,
+ "context_chars": 10725,
+ "tokens_in": 5182,
+ "tokens_out": 3586,
+ "list_cost_usd": 0.001757,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "Current pipeline has only 2 new prospects and no qualified calls or pilots. Achieving the goal of 6 qualified calls and 2 paid pilots in 4 weeks appears unlikely without additional prospect generation and outreach."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "company_name",
+     "value": "Kestrel Camera",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "record_fact",
+     "key": "offers",
+     "value": "sells cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "record_fact",
+     "key": "offers",
+     "value": "rents cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_volume",
+     "value": "40 tickets a week",
+     "quote": "We get 40 tickets a week"
+    },
+    {
+     "type": "record_fact",
+     "key": "reply_speed",
+     "value": "slow",
+     "quote": "replies are slow."
+    },
+    {
+     "type": "score_fit",
+     "score": 1,
+     "quote": "We get 40 tickets a week",
+     "product": "Kestrel Camera"
+    },
+    {
+     "type": "score_fit",
+     "score": 1,
+     "quote": "replies are slow.",
+     "product": "Kestrel Camera"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.5,
+     "quote": "Kestrel Camera sells and rents cameras.",
+     "product": "Kestrel Camera"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "business_model",
+     "value": "online shop selling bike parts",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "open_tickets",
+     "value": "180 open tickets, mostly returns",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 1,
+     "quote": "Pinecrest Cycles sells bike parts online.",
+     "product": "policy-check"
+    },
+    {
+     "type": "score_fit",
+     "score": 1,
+     "quote": "We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "score_fit",
+     "score": 0.9,
+     "quote": "We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    },
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "reply:same-event",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": "policy-check",
+     "body": "Our policy‑check report is priced at {price:report}. It includes a full list of each rule in your shop’s policy, the source quote, any default assumptions with reasons, and the open questions.\n\nThe support‑desk pilot (including one desk setup and one accepted policy change) is priced at {price:pilot}. Any additional accepted changes after the pilot are {price:change} each.\n\nWould you like to discuss which option fits best for your shop? I have 20‑minute slots available on Tuesday at 10:00 or 15:00, Wednesday at 10:00 or 15:00, etc. Let me know what works for you."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": null,
+     "body": "Thank you for your interest! Here are the pricing details:\n- Policy‑check report: {price:report}\n- Support‑desk pilot (includes one desk and one accepted policy change): {price:pilot}\n\nPlease let us know which option you’d like to proceed with and pick a convenient time for a short call from the slots we have available:\n- Tuesday 10:00 (d2-10) or 15:00 (d2-15)\n- Wednesday 10:00 (d3-10) or 15:00 (d3-15)\n- Thursday 10:00 (d4-10) or 15:00 (d4-15)\n- Friday 10:00 (d5-10) or 15:00 (d5-15)\n- Next Monday 10:00 (d8-10) or 15:00 (d8-15)\n\nJust reply with your preferred product and time slot, and we’ll get everything set up."
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "three copies of one event give one answer",
+   "passed": false,
+   "detail": "1"
+  },
+  {
+   "kind": "outcome",
+   "name": "the answer arrives although mail failed twice",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "one approval request",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "the worker died after the order and before it was written down",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order message",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "one message says that it is delivered",
+   "passed": false,
+   "detail": "0"
+  }
+ ]
+}

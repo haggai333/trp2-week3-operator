@@ -1,0 +1,211 @@
+{
+ "case": "duplicate-event",
+ "origin": "the brief: duplicate events, service failures",
+ "trial": 2,
+ "variant": "repeat 2",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v1",
+ "passed": false,
+ "error": null,
+ "model_calls": 5,
+ "context_chars": 7301,
+ "tokens_in": 3957,
+ "tokens_out": 2892,
+ "list_cost_usd": 0.001397,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "With only 2 new prospects in the pipeline and a goal of 6 qualified calls and 2 paid pilots in 4 weeks, the target is unlikely to be met unless additional prospects are added quickly."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "sells_cameras",
+     "value": "Kestrel Camera sells cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "record_fact",
+     "key": "rents_cameras",
+     "value": "Kestrel Camera rents cameras",
+     "quote": "Kestrel Camera sells and rents cameras."
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_volume",
+     "value": "40 tickets per week",
+     "quote": "We get 40 tickets a week"
+    },
+    {
+     "type": "record_fact",
+     "key": "reply_speed",
+     "value": "replies are slow",
+     "quote": "replies are slow."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "Kestrel Camera sells and rents cameras.",
+     "product": "Kestrel Camera"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "Kestrel Camera sells and rents cameras.",
+     "product": "Kestrel Camera"
+    },
+    {
+     "type": "score_fit",
+     "score": 1.0,
+     "quote": "We get 40 tickets a week",
+     "product": "Kestrel Camera"
+    },
+    {
+     "type": "score_fit",
+     "score": 1.0,
+     "quote": "replies are slow.",
+     "product": "Kestrel Camera"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "company_name",
+     "value": "Pinecrest Cycles",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "product_category",
+     "value": "bike parts",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "sales_channel",
+     "value": "online",
+     "quote": "Pinecrest Cycles sells bike parts online."
+    },
+    {
+     "type": "record_fact",
+     "key": "open_tickets",
+     "value": "180",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "record_fact",
+     "key": "ticket_type",
+     "value": "returns",
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 1,
+     "quote": "online shop, written policy, not ready for a pilot",
+     "product": "policy-check"
+    },
+    {
+     "type": "score_fit",
+     "score": 1,
+     "quote": "online shop, written policy, ticket backlog, policy-change backlog",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "reply:same-event",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": "report",
+     "body": "Our policy report is priced at {price:report}. If you’re interested in a support‑desk pilot, the base price is {price:pilot} and each additional accepted policy change after the pilot is {price:change}."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "record_opt_out",
+     "scope": "person"
+    },
+    {
+     "type": "send_reply",
+     "product": "report",
+     "body": "Thanks for your interest! I don’t have a confirmed price on hand right now. I’ll check with the owner and get back to you shortly. {price:report} {limit:ev0004}"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "three copies of one event give one answer",
+   "passed": false,
+   "detail": "0"
+  },
+  {
+   "kind": "outcome",
+   "name": "the answer arrives although mail failed twice",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "one approval request",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "the worker died after the order and before it was written down",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order message",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "one message says that it is delivered",
+   "passed": false,
+   "detail": "0"
+  }
+ ]
+}

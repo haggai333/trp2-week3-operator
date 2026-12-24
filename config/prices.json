@@ -1,3 +1,17 @@
-{"note": "USD per 1M tokens, list price. Copied from the Week 2 harness, ledger/prices.json at f006f74, which says Haggai verified them on the providers' pages on 2026-12-17. null = not published, so the cost is reported as unknown. Billed cost on the free tiers is 0.",
- "models": {"groq/openai/gpt-oss-120b": {"in": 0.33, "out": 0.71}, "groq/openai/gpt-oss-20b": {"in": 0.17, "out": 0.36},
-  "gemini/gemini-3.1-flash-lite": {"in": 0.25, "out": 1.50}, "gemini/gemini-3.5-flash-lite": null}}
+{
+ "note": "USD per 1M tokens, list price. Groq: copied from the Week 2 harness, ledger/prices.json at f006f74, which says Haggai verified them on 2026-12-17. OpenRouter: read from https://openrouter.ai/api/v1/models on 2026-12-24. The billed cost is only what a provider reports with the answer.",
+ "models": {
+  "groq/openai/gpt-oss-120b": {
+   "in": 0.33,
+   "out": 0.71
+  },
+  "groq/openai/gpt-oss-20b": {
+   "in": 0.17,
+   "out": 0.36
+  },
+  "openrouter/openai/gpt-oss-120b": {
+   "in": 0.09,
+   "out": 0.36
+  }
+ }
+}
