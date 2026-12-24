@@ -208,3 +208,11 @@ def test_an_edited_registry_file_applies_to_the_next_read(w):
     assert w.registry.products()["support-desk"]["prices"]["pilot"]["usd"] == 300
     w.set_prices({"support-desk": {"pilot": 301}})
     assert w.registry.products()["support-desk"]["prices"]["pilot"]["usd"] == 301
+
+
+def test_accepting_after_two_prices_in_one_message_orders_the_pilot(quoted):
+    w = quoted
+    w.rt._send(M, "both", "The pilot is {price:pilot}. Each later change is {price:change}.", "support-desk", "conversation", "test")
+    w.reply(M, "We accept, go ahead.")
+    w.run(hours=1)
+    assert [(a["kind"], a["payload"]["usd"]) for a in w.pending()] == [("pilot_order", 300)]

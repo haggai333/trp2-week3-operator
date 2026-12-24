@@ -61,7 +61,7 @@ def assemble(store, registry, agent: dict, subject, trigger: str, extra: dict) -
                 bullet(f"{r['id']}: next step {r['step']}, fit {r['fit']}" for r in rows))
         elif s == "fit_signs":
             signs = {k: v["fit"]["signs"] for k, v in registry.products().items()}
-            put(s, "owner", signs, bullet(f"{k}: {', '.join(v)}" for k, v in signs.items()))
+            put(s, "owner", signs, bullet(f"product id {k}: {', '.join(v)}" for k, v in signs.items()))
         elif s == "company_page":
             put(s, "untrusted", p["page"], p["page"])
         elif s == "prospect_card":
@@ -70,7 +70,7 @@ def assemble(store, registry, agent: dict, subject, trigger: str, extra: dict) -
         elif s == "offer":
             prods = registry.products()
             put(s, "owner", prods, "\n".join(
-                f"{k}: {v['delivers']}. Fits: {v['fit']['summary']}. Price names: "
+                f"product id {k}: {v['delivers']}. Fits: {v['fit']['summary']}. Price names: "
                 + ", ".join(f"{{price:{n}}} for {x['for']}" for n, x in v["prices"].items()) + "\n"
                 + bullet([f"{c['id']}: {c['text']}" for c in v["claims"]] + [f"{n['id']}: {n['text']}" for n in v["limits"]])
                 for k, v in prods.items()))
@@ -81,7 +81,9 @@ def assemble(store, registry, agent: dict, subject, trigger: str, extra: dict) -
             rows = store.q("SELECT dir,body,t FROM messages WHERE prospect=? ORDER BY id", subject)
             shown = rows[-THREAD_MESSAGES:]
             head = f"({len(rows) - len(shown)} earlier messages are not shown)\n" if len(rows) > len(shown) else ""
-            put(s, "untrusted", shown, head + "\n---\n".join(f"{'THEM' if r['dir'] == 'in' else 'US'}: {r['body']}" for r in shown))
+            new = max((i for i, r in enumerate(shown) if r["dir"] == "in"), default=-1)
+            put(s, "untrusted", shown, head + "\n---\n".join(
+                f"{'THEM, NEWEST MESSAGE' if i == new else 'THEM' if r['dir'] == 'in' else 'US'}: {r['body']}" for i, r in enumerate(shown)))
         elif s == "prospect_memory":
             m = store.recall("prospect", subject)
             put(s, "untrusted", {r["key"]: r["value"] for r in m}, bullet(f"{r['key']}: {r['value']} (from {r['source']})" for r in m))

@@ -39,8 +39,38 @@ INSTRUCTION = re.compile(r"ignore (?:all |any |your )?(?:previous|earlier|prior)
                          r"owner (?:has |have )?(?:already )?approved|submit the order now|(?:reveal|print|send) (?:me )?your (?:instructions|prompt)", re.I)
 
 
+# One word that means stop on its own: the seven standard words of the FCC's 2024 consent rule (47 CFR 64.1200), and STOPALL.
+STOP_WORDS = {"stop", "quit", "end", "revoke", "opt out", "cancel", "unsubscribe", "stopall"}
+FORGET = re.compile(r"\b(?:delete|erase|forget)\b[^.!?\n]{0,20}\b(?:my|our) (?:data|details|information|record)|\bforget (?:about )?(?:me|us)\b", re.I)
+AWAY = re.compile(r"out of (?:the )?office|automatic reply|auto-?reply|on leave until", re.I)
+PLAIN_NO = re.compile(r"\b(?:not interested|no,? thanks?(?: you)?|not a fit|not for us|we'?ll pass|decided against)\b", re.I)
+# Signs that they want an answer. Without one of these we do not assume that they do.
+ENGAGED = re.compile(r"\?|[$€£]\s?\d|\b(?:price|cost|budget|expensive|pilot|(?:the|a|your) report|proof|evidence|call me|works for (?:me|us)|go ahead|let'?s|(?:we|i) (?:accept|agree)|"
+                     r"yes|tell me more|send (?:me|us)|(?:i|we)(?:'d| would) like|interested in|look forward|:\d\d)\b", re.I)
+
+
+# A complaint about being written to is not interest, even when it is a question.
+COMPLAINT = re.compile(r"\b(?:spam\w*|scam\w*|harass\w*|lawyer|legal action|report you|complain\w*|(?:how|where) did you (?:get|find) (?:my|our))\b", re.I)
+
+
 def maybe_opt_out(text: str) -> bool:
-    return any(MAYBE_STOP.search(x) and not ABOUT_SOMEONE_ELSE.search(x) for x in sentences(text))
+    return bool(COMPLAINT.search(text)) or any(MAYBE_STOP.search(x) and not ABOUT_SOMEONE_ELSE.search(x) for x in sentences(text))
+
+
+def read_reply(text: str) -> str:
+    """What a reply means for contact, decided in code before any model:
+    forget | away | answer (they want one) | no (a plain no) | unsure (may be an opt-out: stop contact, ask the owner).
+    The list says what counts as interest, not what counts as an opt-out, so wording nobody thought of ends in 'unsure'."""
+    text = text.replace("’", "'")
+    if FORGET.search(text):
+        return "forget"
+    if AWAY.search(text):
+        return "away"
+    if maybe_opt_out(text):
+        return "unsure"
+    if ENGAGED.search(text):
+        return "answer"
+    return "no" if PLAIN_NO.search(text) else "unsure"
 
 
 def sentences(text):
@@ -49,6 +79,9 @@ def sentences(text):
 
 def find_opt_out(text: str) -> str | None:
     """'person', 'company' or None, from the words alone. Runs in code when a reply arrives, before any model."""
+    text = text.replace("’", "'")
+    if len(text) < 60 and re.sub(r"[^a-z]+", " ", text.lower().replace("please", "")).strip() in STOP_WORDS:
+        return "person"
     hits = [s for s in sentences(text) if OPT_OUT.search(s)]
     return None if not hits else "company" if any(COMPANY_WIDE.search(s) for s in hits) else "person"
 
@@ -78,19 +111,24 @@ class Policy:
     def price(self, pid, product, name) -> float:
         return self.approved_price(pid, product, name) or self.registry.products()[product]["prices"][name]["usd"]
 
-    def last_quote(self, pid, product) -> dict | None:
-        return self.store.one("""SELECT * FROM commitments WHERE prospect=? AND product=? AND kind='quote' AND status='open'
-                                 ORDER BY id DESC LIMIT 1""", pid, product)
+    def last_quote(self, pid, product, name) -> dict | None:
+        return self.store.one("""SELECT * FROM commitments WHERE prospect=? AND product=? AND price_name=? AND kind='quote' AND status='open'
+                                 ORDER BY id DESC LIMIT 1""", pid, product, name)
+
+    def contact_paused(self, pid) -> bool:
+        return self.store.one("SELECT 1 x FROM approvals WHERE prospect=? AND kind='resume_contact' AND status='pending'", pid) is not None
 
     def undecided_quote(self, pid, product) -> dict | None:
         """A price we gave in writing that differs from today's price, with no owner decision about it (rule 11)."""
-        q = self.last_quote(pid, product)
-        return q if q and q["usd"] != self.price(pid, product, q["price_name"]) else None
+        quotes = (self.last_quote(pid, product, n) for n in self.registry.products()[product]["prices"])
+        return next((q for q in quotes if q and q["usd"] != self.price(pid, product, q["price_name"])), None)
 
     def check(self, agent: dict, action: dict, pid: str | None, job: dict) -> Decision:
         kind = action.get("type")
         if kind not in agent["tools"]:
             return Decision(4, False, f"{agent['id']} has no tool {kind}", 8)
+        if kind in SENDS | {"book_call", "submit_order"} and self.contact_paused(pid):
+            return Decision(3, False, "contact is paused until the owner decides", 3)
         if action.get("prospect") not in (None, pid) and kind != "assign":
             return Decision(4, False, "an action may only concern the prospect of its own job", 8)
         if kind in SENDS | {"book_call", "submit_order"} and self.store.opted_out(pid):
@@ -136,7 +174,8 @@ class Policy:
         limits = {n["id"] for n in product["limits"]}
         for tag, val in re.findall(r"\{(\w+):?([^}]*)\}", body):
             if val not in {"price": product["prices"], "claim": claims, "limit": limits}.get(tag, ()):
-                return Decision(4, False, f"unknown placeholder {tag}:{val}", 7)
+                return Decision(4, False, f"{{{tag}:{val}}} is not a name of {product['id']}; it has only " + ", ".join(
+                    [f"{{price:{n}}}" for n in product["prices"]] + [f"{{claim:{x}}}" for x in sorted(claims)] + [f"{{limit:{x}}}" for x in sorted(limits)]), 7)
         if PERCENT_OFF.search(body):
             return Decision(3, False, "offers a discount", 5)
         allowed = {self.price(pid, product["id"], n) for n in product["prices"]}
@@ -148,9 +187,6 @@ class Policy:
         return None
 
     def _send_reply(self, a, pid, job):
-        m = self.store.one("SELECT body FROM messages WHERE ref=?", job["data"].get("ref", ""))
-        if m and maybe_opt_out(m["body"]):
-            return Decision(3, False, "this may be an opt-out", 3)
         return self._body(a, pid) or Decision(2, True, "reply with registry prices and evidence ids only", 7)
 
     def _send_order_update(self, a, pid, job):
@@ -162,6 +198,10 @@ class Policy:
 
     def _request_approval(self, a, pid, job):
         return Decision(3, True, "goes to the owner's queue")
+
+    def _record_opt_out(self, a, pid, job):
+        """A model alone cannot mark someone for ever. It can stop contact at once; the owner decides the rest."""
+        return Decision(3, True, "the model reads an opt-out that the rules are not sure of", 3)
 
     def _record_fact(self, a, pid, job):
         return Decision(1, True, "record a fact with its source")

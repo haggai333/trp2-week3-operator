@@ -8,15 +8,17 @@ import json, re
 
 from adapters.base import ServiceDown, ServiceTimeout
 
+from .actions import fact_problem, in_source, problems
 from .clock import DAY, HOUR, day_of
 from .context import assemble
 from .models import ModelError
-from .policy import INSTRUCTION, MONEY, RELEVANT, TIERS, find_opt_out
+from .policy import INSTRUCTION, MONEY, RELEVANT, TIERS, find_opt_out, read_reply
 from .trace import digest
 
 RETRY_S = (2, 4, 8, 30, 120, 600)
 CLOSED = ("declined", "opted_out", "forgotten", "no_reply", "handed_to_owner")
 PLAN_SIZE = 12
+CORRECTIONS = 2             # how often a live model may correct the form of one answer
 
 
 class Retry(Exception):
@@ -116,6 +118,7 @@ class Runtime:
         now_prices = {k: {n: x["usd"] for n, x in v["prices"].items()} for k, v in self.registry.products().items()}
         if self.store.get("prices_reported") == now_prices:
             return
+        self.store.run("INSERT INTO price_log(t,prices) VALUES(?,?)", self.clock.now(), json.dumps(now_prices))
         for q in self.store.q("SELECT * FROM commitments WHERE kind='quote' AND status='open'"):
             p = self.store.prospect(q["prospect"])
             now_usd = self.policy.price(q["prospect"], q["product"], q["price_name"]) if q["product"] in self.registry.products() else None
@@ -221,6 +224,13 @@ class Runtime:
             self._alive()
             ctx = assemble(self.store, self.registry, agent, job["subject"], trigger, extra)
             actions, meta = self.model.complete(ctx)
+            for _ in range(CORRECTIONS if self.model.label == "live" else 0):
+                wrong = problems(ctx, actions, self.registry.products()) + self._objections(actions, job["subject"])
+                if not wrong:
+                    break                                      # the policy check still runs on every action afterwards
+                self.trace.step(trigger=trigger, agent=agent_id, prospect=job["subject"], action="think", tier=1, decision="sent back",
+                                reason="; ".join(wrong)[:300], context=ctx.sizes(), context_chars=ctx.chars, cut=ctx.cut, **meta)
+                actions, meta = self.model.complete(ctx, wrong)
             self.store.run("UPDATE jobs SET actions=? WHERE id=?", json.dumps(actions), job["id"])
             self.trace.step(trigger=trigger, agent=agent_id, prospect=job["subject"], action="think", tier=1, decision="allowed",
                             reason=f"{len(actions)} actions proposed", context=ctx.sizes(), context_chars=ctx.chars, cut=ctx.cut, **meta)
@@ -230,6 +240,17 @@ class Runtime:
             if self._perform(agent, job, actions[i], i, trigger) == "stop":
                 break
             self.store.run("UPDATE jobs SET next=? WHERE id=?", i + 1, job["id"])
+
+    def _objections(self, actions, pid) -> list[str]:
+        """What the policy check would refuse in the text of a reply, so that the model can rewrite it before anyone waits."""
+        out = []
+        for i, a in enumerate(actions, 1):
+            if a.get("body") and a.get("product") in self.registry.products():
+                d = self.policy._body(a, pid)
+                if d:
+                    hint = {5: ". Do not write a discount as a number, not even to decline it", 4: ". Write prices only as {price:<name>}"}.get(d.rule, "")
+                    out.append(f"action {i}: the body {d.reason}{hint}")
+        return out
 
     def _perform(self, agent, job, a, i, trigger):
         self._alive()
@@ -246,10 +267,6 @@ class Runtime:
                        "current one is finished. I will write when it does.", None, agent["id"], trigger)
             self.store.run("UPDATE jobs SET due=?, actions=NULL, next=0 WHERE id=?", self.clock.now() + DAY, job["id"])
             raise Later()
-        if d.reason == "this may be an opt-out":
-            self.store.tell_owner(self.clock.now(), "possible opt-out", pid, "All contact is stopped until you decide")
-            self._state(pid, "handed_to_owner", job["id"], "possible opt-out")
-            return "stop"
         if d.tier == 3 and a["type"] == "send_reply":
             self._ask(pid, "discount" if d.rule == 5 else "unsupported_price", {"product": a.get("product"), "detail": d.reason, "ref": job["id"]})
         elif d.tier in (3, 4):
@@ -268,12 +285,33 @@ class Runtime:
         self._agent(job, "outreach", f"assigned by lead: {job['id']}", {"step": job["data"]["step"]})
 
     def _job_reply(self, job):
-        pid = job["subject"]
-        p = self.store.prospect(pid)
-        if p["state"] in ("contacted", "no_reply", "declined"):
-            self._state(pid, "in_conversation", job["id"])
-        self._agent(job, "conversation", f"reply {job['data']['ref']}", {"open_slots": self.services.slots()})
-        self.store.run("UPDATE messages SET handled=1 WHERE ref=?", job["data"]["ref"])
+        pid, ref = job["subject"], job["data"]["ref"]
+        text, _ = self._source_text(job)
+        means = read_reply(text)
+        started = self.store.one("SELECT actions FROM jobs WHERE id=?", job["id"])["actions"] is not None
+        if not started:
+            self.trace.step(trigger=f"reply {ref}", agent=None, prospect=pid, action="read reply", tier=1, tier_name=TIERS[1], decision=means, rule=3, reason="decided in code")
+        if means == "forget":
+            self.store.forget(pid, self.clock.now())
+            return
+        if means == "unsure":
+            self._pause(pid, job, "The reply may be an opt-out, and the rules are not sure")
+        elif means == "no":
+            self._state(pid, "declined", job["id"], "said no")
+        elif means == "answer":
+            # their own words ask for an answer, so an open question to the owner about contact is settled
+            self.store.run("UPDATE approvals SET status='superseded' WHERE prospect=? AND kind='resume_contact' AND status='pending' AND t<?", pid, self.clock.now())
+            if self.store.prospect(pid)["state"] in ("contacted", "no_reply", "declined", "handed_to_owner"):
+                self._state(pid, "in_conversation", job["id"])
+            self._agent(job, "conversation", f"reply {ref}", {"open_slots": self.services.slots()})
+        self.store.run("UPDATE messages SET handled=1 WHERE ref=?", ref)
+
+    def _pause(self, pid, job, why):
+        """Stop all contact with this person and ask the owner. Approved = contact may go on. Refused = do-not-contact."""
+        text, ref = self._source_text(job)
+        self._ask(pid, "resume_contact", {"product": None, "detail": why, "their_words": text[:300], "ref": ref})
+        self._state(pid, "handed_to_owner", job["id"], "possible opt-out")
+        self.store.tell_owner(self.clock.now(), "possible opt-out", pid, "All contact is stopped until you decide")
 
     def _job_decision(self, job):
         s, now = self.store, self.clock.now()
@@ -288,6 +326,16 @@ class Runtime:
                         reason=ap["why"], approval=ap["id"])
         if s.opted_out(pid):
             return
+        if ap["kind"] == "resume_contact":
+            mine = s.one("SELECT t FROM approvals WHERE id=?", ap["id"])
+            newer = mine and s.one("SELECT 1 x FROM messages WHERE prospect=? AND dir='in' AND t>?", pid, mine["t"])
+            if ap["status"] != "approved":
+                if not newer:                                  # a later message in which they ask for an answer counts more
+                    self._opt_out(pid, "person", job["id"])
+                return
+            if newer:
+                return                                         # that later message has its own job
+            self._state(pid, "in_conversation", job["id"])
         if ap["status"] == "approved":
             if ap["kind"] == "pilot_order":
                 s.add_job(f"order:{ap['id']}", "order", pid, now, {"approval": ap["id"]})
@@ -417,14 +465,14 @@ class Runtime:
 
     def _do_record_fact(self, agent, job, a, i):
         text, src = self._source_text(job)
-        if a.get("quote") and a["quote"] in text:              # a fact without its words in the source is not stored
+        if in_source(a.get("quote"), text) and not fact_problem(a):      # a fact without its words in the source is not stored
             self.store.remember("prospect", job["subject"], str(a.get("key")), str(a.get("value")), src, "untrusted", self.clock.now())
         else:
-            self.trace.step(trigger=job["id"], agent=agent["id"], prospect=job["subject"], action="record_fact", decision="dropped", reason="quote is not in the source")
+            self.trace.step(trigger=job["id"], agent=agent["id"], prospect=job["subject"], action="record_fact", decision="dropped", reason="the quote is not in the source" if not in_source(a.get("quote"), text) else fact_problem(a))
 
     def _do_score_fit(self, agent, job, a, i):
         text, src = self._source_text(job)
-        ok = a.get("quote") and a["quote"] in text and a.get("product") in self.registry.products() and float(a.get("score") or 0) >= 0.5
+        ok = in_source(a.get("quote"), text) and a.get("product") in self.registry.products() and float(a.get("score") or 0) >= 0.5
         if not ok:
             self._state(job["subject"], "handed_to_owner", job["id"], "no recorded fit sign")
             return
@@ -474,7 +522,7 @@ class Runtime:
         return "stop"
 
     def _do_record_opt_out(self, agent, job, a, i):
-        self._opt_out(job["subject"], a.get("scope", "person"), job["id"])
+        self._pause(job["subject"], job, "The agent reads this reply as an opt-out, and the rules do not")
         return "stop"
 
     def _do_forget_person(self, agent, job, a, i):
@@ -501,7 +549,7 @@ class Runtime:
             self._ask(pid, a.get("kind") if a.get("kind") in ("discount", "unsupported_claim") else "question", pay)
             return None
         name = prod["delivery"]["order_price"]
-        now_usd, quote = self.policy.price(pid, prod["id"], name), self.policy.last_quote(pid, prod["id"])
+        now_usd, quote = self.policy.price(pid, prod["id"], name), self.policy.last_quote(pid, prod["id"], name)
         text, _ = self._source_text(job)
         said = [float((m[1] or m[2]).replace(",", "")) for m in MONEY.finditer(text)]
         pay = {"product": prod["id"], "price_name": name, "usd": now_usd, "price_version": prod["price_version"], "detail": "the prospect accepted in writing"}

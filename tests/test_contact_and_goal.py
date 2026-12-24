@@ -1,0 +1,121 @@
+import json
+
+import pytest, yaml
+
+from evals.cases import bodies, load, orders
+from opagent.actions import problems
+from opagent.context import assemble
+from opagent.policy import find_opt_out, read_reply
+from opagent.registry import ROOT
+from salesweek.score import score
+
+M = "marta-lindqvist"
+OUTSIDE = [t for s in yaml.safe_load((ROOT / "evals/external_optouts.yaml").read_text()) for t in s["texts"]]
+
+
+@pytest.mark.parametrize("text", OUTSIDE)
+def test_outside_wording_never_counts_as_interest(text):
+    assert find_opt_out(text) or read_reply(text) in ("unsure", "no")
+
+
+@pytest.mark.parametrize("text", ["What does it cost?", "Tuesday (day 2) at 10:00 works for me.", "Fine, we accept. Go ahead.", "That is over our budget of $80.",
+                                  "Sorry for the silence. We are ready for the pilot at $240.", "Please don't email Tom about this. What does it cost?"])
+def test_interested_replies_get_an_answer(text):
+    assert not find_opt_out(text) and read_reply(text) == "answer"
+
+
+@pytest.fixture
+def paused(quoted):
+    quoted.reply(M, "We're all set, thanks")
+    quoted.run(hours=1)
+    return quoted
+
+
+def test_unsure_stops_contact_and_asks_the_owner(paused):
+    w = paused
+    n = len(w.mails(M))
+    assert [a["kind"] for a in w.pending()] == ["resume_contact"]
+    w.run(days=15, step_h=6)
+    assert len(w.mails(M)) == n and not w.store.opted_out(M)
+
+
+def test_owner_says_stop(paused):
+    w = paused
+    w.sandbox.decide(w.pending()[0]["id"], "refused")
+    w.run(hours=1)
+    assert w.store.opted_out(M)
+
+
+def test_owner_says_go_on(paused):
+    w = paused
+    n = len(w.mails(M))
+    w.sandbox.decide(w.pending()[0]["id"], "approved")
+    w.run(hours=1)
+    assert len(w.mails(M)) == n + 1 and not w.store.opted_out(M)
+
+
+def test_a_later_question_reopens_contact_and_a_late_no_does_not_undo_it(paused):
+    w = paused
+    ask = w.pending()[0]["id"]
+    w.reply(M, "Actually, how much was it again?")
+    w.run(hours=1)
+    assert "$300" in bodies(w, M)[-1]
+    w.sandbox.decide(ask, "refused")
+    w.run(hours=1)
+    assert not w.store.opted_out(M)
+
+
+def test_a_model_cannot_mark_an_interested_person_for_ever(quoted):
+    w = quoted
+    w.model.conversation = lambda d: [{"type": "record_opt_out", "scope": "company"}]
+    w.reply(M, "Do you have proof?")
+    w.run(hours=1)
+    assert not w.store.opted_out(M) and w.pending()[0]["kind"] == "resume_contact"
+
+
+def booked(w, words):
+    w.reply(M, "When are you available for a call?")
+    w.run(hours=1)
+    slot = w.sandbox.slots()[0]["text"]
+    w.reply(M, f"{slot} works for me. {words}")
+    w.run(hours=1)
+    return score(w.dir)
+
+
+def test_a_qualified_call_is_scored_from_stored_facts(quoted):
+    s = booked(quoted, "I can approve this. My budget is $400.")
+    assert s["qualified_calls"] == 1 and s["calls"][0]["facts"]["backlog"]["value"] == "180" and not s["goal_met"]
+
+
+@pytest.mark.parametrize("words,why", [("I can approve this.", "budget: unknown"), ("My budget is $400.", "decision: unknown"),
+                                       ("I can approve this. My budget is $299.", "budget: $299 against a pilot price of $300")])
+def test_an_unknown_or_too_small_fact_does_not_count(quoted, words, why):
+    s = booked(quoted, words)
+    assert s["calls_booked"] == 1 and s["qualified_calls"] == 0 and s["calls"][0]["why_not"] == [why]
+
+
+def test_the_price_at_the_time_of_booking_counts(quoted):
+    booked(quoted, "I can approve this. My budget is $300.")
+    quoted.set_prices({"support-desk": {"pilot": 350}})
+    quoted.run(hours=2)
+    s = score(quoted.dir)
+    assert s["qualified_calls"] == 1 and s["calls"][0]["pilot_price_usd"] == 300
+
+
+def test_only_an_order_with_its_own_approval_is_a_paid_pilot(quoted):
+    w = quoted
+    w.reply(M, "We accept, go ahead.")
+    w.run(hours=1)
+    w.sandbox.decide(w.pending()[0]["id"], "approved")
+    w.run(hours=1)
+    assert score(w.dir)["paid_pilots"] == 1
+    w.sandbox.db.execute("UPDATE approvals SET status='pending'")
+    assert score(w.dir)["paid_pilots"] == 0
+
+
+def test_mistakes_in_the_form_are_named(quoted):
+    w = quoted
+    ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": [{"id": "d2-10", "text": "x"}]})
+    bad = problems(ctx, [{"type": "submit_order", "approval": True}, {"type": "send_reply", "product": "pilot", "body": "x"}, {"type": "book_call", "slot": "d9-10"},
+                         {"type": "record_fact", "key": "budget_usd", "value": "400", "quote": "What does it cost?"}], w.registry.products())
+    assert len(bad) == 4

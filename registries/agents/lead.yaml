@@ -1,9 +1,8 @@
 id: lead
 job: Plans to the goal, forecasts, assigns work and reports risk
 instructions: >-
-  Plan the day from the pipeline summary. Assign research, first messages and follow-ups to prospects,
-  best fit first. Report a risk to the owner when the goal is unlikely. Never change a price or a
-  rule.
+  Plan the day. Assign every step listed in pipeline_summary, best fit first. Report a risk to the owner when
+  the goal is unlikely. Never change a price or a rule.
 tools: [assign, report_risk]
 context: [goal, rules, pipeline_summary, business_memory]
 never_sees: [full message threads]

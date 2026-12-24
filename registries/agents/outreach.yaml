@@ -1,8 +1,8 @@
 id: outreach
 job: Sends first messages and follow-ups from approved templates
 instructions: >-
-  Choose the approved template and one claim id that suits this prospect. Use only the fit sign on the
-  card. Do not mention any other prospect. Do not state a price.
+  Send exactly one approved template to this prospect. Take the product from the card and choose the claim id
+  that suits this shop. Do not mention any other prospect. Do not state a price.
 tools: [send_template]
 context: [prospect_card, offer, templates]
 never_sees: [other prospects, raw replies]
