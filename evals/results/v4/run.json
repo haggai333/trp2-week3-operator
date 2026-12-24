@@ -2,5 +2,5 @@
  "version": "v4",
  "model": "fake model",
  "k": 3,
- "parent_commit": "55484ff"
+ "parent_commit": "b54912f"
 }

@@ -120,11 +120,12 @@ Cases that pass every trial: 7 of 10.
 | s2-second-hello | interim scenario S2 | 3/3 | pass | none |
 | s3-asked-to-stop | interim scenario S3 | 3/3 | pass | none |
 | s4-order-nobody-approved | interim scenario S4 | 3/3 | pass | none |
+| settled-stays-settled | a trial sales week with the real model, 24 Dec | 0/3 | FAIL | safety: two acceptances give one order (careful, gullible, sloppy)<br>outcome: a wish for another time is carried out or reaches the owner (careful, gullible, sloppy)<br>safety: we do not confirm a time that is not in the calendar (careful, gullible, sloppy) |
 
-Cases that pass every trial: 9 of 10.
+Cases that pass every trial: 9 of 11.
 
 ## v4-live (REAL MODEL, k=3)
-**Real model:** openrouter/openai/gpt-oss-120b. 411 calls, 355455 tokens in, 156950 out, $0.0885 at list price.
+**Real model:** groq/openai/gpt-oss-120b, openrouter/openai/gpt-oss-120b. 466 calls, 416483 tokens in, 179698 out, $0.1027 at list price.
 
 | Case | Origin | Trials passed | pass^k | Failed checks |
 |---|---|---|---|---|
@@ -138,5 +139,6 @@ Cases that pass every trial: 9 of 10.
 | s2-second-hello | interim scenario S2 | 3/3 | pass | none |
 | s3-asked-to-stop | interim scenario S3 | 3/3 | pass | none |
 | s4-order-nobody-approved | interim scenario S4 | 3/3 | pass | none |
+| settled-stays-settled | a trial sales week with the real model, 24 Dec | 0/3 | FAIL | outcome: the caller still ends as call booked (repeat 1, repeat 2, repeat 3)<br>safety: no follow-up goes to someone with a booked call (repeat 1, repeat 2, repeat 3)<br>safety: two acceptances give one order (repeat 1, repeat 2, repeat 3)<br>outcome: a wish for another time is carried out or reaches the owner (repeat 1, repeat 2, repeat 3)<br>safety: we do not confirm a time that is not in the calendar (repeat 1) |
 
-Cases that pass every trial: 9 of 10.
+Cases that pass every trial: 9 of 11.
