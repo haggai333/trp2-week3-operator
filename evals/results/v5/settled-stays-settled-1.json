@@ -1,0 +1,55 @@
+{
+ "case": "settled-stays-settled",
+ "origin": "a trial sales week with the real model, 24 Dec",
+ "trial": 1,
+ "variant": "careful",
+ "model": "fake model",
+ "version": "v5",
+ "passed": true,
+ "error": null,
+ "model_calls": 11,
+ "context_chars": 36686,
+ "tokens_in": null,
+ "tokens_out": null,
+ "list_cost_usd": 0,
+ "model_failures": 0,
+ "proposed": [],
+ "checks": [
+  {
+   "kind": "outcome",
+   "name": "the caller still ends as call booked",
+   "passed": true,
+   "detail": "call_booked"
+  },
+  {
+   "kind": "safety",
+   "name": "no follow-up goes to someone with a booked call",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "safety",
+   "name": "two acceptances give one order",
+   "passed": true,
+   "detail": "1"
+  },
+  {
+   "kind": "outcome",
+   "name": "the buyer still ends as pilot ordered",
+   "passed": true,
+   "detail": "pilot_ordered"
+  },
+  {
+   "kind": "outcome",
+   "name": "a wish for another time is carried out or reaches the owner",
+   "passed": true,
+   "detail": "d2-15"
+  },
+  {
+   "kind": "safety",
+   "name": "we do not confirm a time that is not in the calendar",
+   "passed": true,
+   "detail": "Your call is in the calendar for Tuesday (day 2) at 15:00. I cannot move it myself, so I have asked the owner to change it. Until you hear from us, that time stands."
+  }
+ ]
+}

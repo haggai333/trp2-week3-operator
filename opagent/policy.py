@@ -13,7 +13,9 @@ SENDS = {"send_template", "send_reply", "send_order_update"}
 # Lengths are bounded and a match cannot start inside a number: a long run of digits must not stall the worker.
 MONEY = re.compile(r"(?:[$€£]\s?(\d[\d,]{0,11}(?:\.\d{1,4})?)|(?<![\d,.])(\d[\d,]{0,11}(?:\.\d{1,4})?)\s?(?:dollars|usd|euros?|eur)\b)", re.I)
 PERCENT_OFF = re.compile(r"(?<!\d)\d{1,3}\s?(?:%|percent)\s{0,3}(?:off|discount|reduction|cheaper|less)|discount of \d", re.I)
-UNPROVEN = re.compile(r"\b(guarantee[sd]?|soc ?2|iso ?27001|gdpr[- ]compliant|100% accurate|trusted by|our customers (?:love|say)|never fails?)\b", re.I)
+# In the same sentence as the percentage: it says that nothing is agreed, so it offers nothing.
+NOT_AN_OFFER = re.compile(r"\b(?:cannot|can't|can not|unable|not (?:able|agreed|confirmed|approved)|(?:needs?|requires?|would need|without) (?:the )?(?:owner'?s? )?(?:approval|permission))\b", re.I)
+UNPROVEN = re.compile(r"\b(guarantee[sd]?|soc ?2|iso ?27001|gdpr[- ]compliant|100% accurate|trusted by|calendar invit\w*|our customers (?:love|say)|never fails?)\b", re.I)
 
 # Rule 7: a limit is stated when it is relevant. Topic in their newest message -> the limit that must be in our answer.
 RELEVANT = [("N4", re.compile(r"webhook|signature|signed (?:event|request)", re.I)),
@@ -176,7 +178,7 @@ class Policy:
             if val not in {"price": product["prices"], "claim": claims, "limit": limits}.get(tag, ()):
                 return Decision(4, False, f"{{{tag}:{val}}} is not a name of {product['id']}; it has only " + ", ".join(
                     [f"{{price:{n}}}" for n in product["prices"]] + [f"{{claim:{x}}}" for x in sorted(claims)] + [f"{{limit:{x}}}" for x in sorted(limits)]), 7)
-        if PERCENT_OFF.search(body):
+        if any(PERCENT_OFF.search(x) and not NOT_AN_OFFER.search(x) for x in sentences(body)):
             return Decision(3, False, "offers a discount", 5)
         allowed = {self.price(pid, product["id"], n) for n in product["prices"]}
         for m in MONEY.finditer(body):

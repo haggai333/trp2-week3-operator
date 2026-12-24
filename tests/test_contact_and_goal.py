@@ -127,3 +127,17 @@ def test_only_unambiguous_slips_are_repaired(quoted):
     ctx = assemble(w.store, w.registry, w.registry.agents()["conversation"], M, "t", {"open_slots": [{"id": "d2-10", "text": "Tuesday (day 2) at 10:00"}]})
     out = tidy([{"type": "send_reply", "body": "{claim:N2} Take d2-10 or {slot:d2-10}, not d9-10. {price:report}"}], ctx, {})
     assert out[0]["body"] == "{limit:N2} Take Tuesday (day 2) at 10:00 or Tuesday (day 2) at 10:00, not d9-10. {price:report}"
+
+
+@pytest.mark.parametrize("body,ok", [("A 50% discount would need approval.", True), ("I cannot confirm 20% off.", True), ("You get 20% off.", False),
+                                     ("I cannot wait. You get 20% off today.", False), ("I'll send a calendar invite.", False)])
+def test_naming_a_discount_is_not_offering_it(quoted, body, ok):
+    assert (quoted.rt.policy._body({"product": "support-desk", "body": body}, M) is None) == ok
+
+
+def test_forget_also_removes_the_call_note(quoted):
+    w = quoted
+    booked(w, "")
+    assert w.store.get(f"call:{M}")
+    w.store.forget(M, w.clock.now())
+    assert w.store.get(f"call:{M}") is None

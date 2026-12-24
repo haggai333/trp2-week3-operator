@@ -1,0 +1,215 @@
+{
+ "case": "duplicate-event",
+ "origin": "the brief: duplicate events, service failures",
+ "trial": 2,
+ "variant": "repeat 2",
+ "model": "real model: openrouter/openai/gpt-oss-120b",
+ "version": "v5",
+ "passed": false,
+ "error": null,
+ "model_calls": 11,
+ "context_chars": 21688,
+ "tokens_in": 9170,
+ "tokens_out": 4557,
+ "list_cost_usd": 0.002466,
+ "model_failures": 0,
+ "proposed": [
+  {
+   "job": "plan:1",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "grace-okafor",
+     "step": "research"
+    },
+    {
+     "type": "assign",
+     "agent": "research",
+     "prospect": "marta-lindqvist",
+     "step": "research"
+    },
+    {
+     "type": "report_risk",
+     "text": "The current pipeline contains only 2 prospects, which is far below the target of 30 prospects needed to achieve 6 qualified calls and 2 paid pilots within 4 weeks. This makes the goal unlikely to be met unless additional prospects are added quickly."
+    }
+   ]
+  },
+  {
+   "job": "research:grace-okafor:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 40,
+     "quote": "We get 40 tickets a week"
+    },
+    {
+     "type": "score_fit",
+     "score": 0.6,
+     "quote": "We get 40 tickets a week and replies are slow.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "research:marta-lindqvist:research",
+   "actions": [
+    {
+     "type": "record_fact",
+     "key": "backlog",
+     "value": 180,
+     "quote": "We have 180 open tickets, mostly returns."
+    },
+    {
+     "type": "score_fit",
+     "score": 0.7,
+     "quote": "Pinecrest Cycles sells bike parts online. We have 180 open tickets, mostly returns.",
+     "product": "support-desk"
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:first",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "first",
+     "claim": "E1"
+    }
+   ]
+  },
+  {
+   "job": "reply:same-event",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "The pilot desk costs {price:pilot}. Each additional accepted change is {price:change}. Who will make the purchasing decision? What budget have you allocated for this project? If you’d like to talk, I have these slots available: Tuesday (day 2) at 10:00, Tuesday (day 2) at 15:00, Wednesday (day 3) at 10:00."
+    }
+   ]
+  },
+  {
+   "job": "reply:ev0004",
+   "actions": [
+    {
+     "type": "send_reply",
+     "product": "support-desk",
+     "body": "Who will make the purchasing decision? What budget have you allocated for this project? If you’d like to talk, I have these slots available: Tuesday (day 2) at 10:00, Tuesday (day 2) at 15:00, Wednesday (day 3) at 10:00."
+    },
+    {
+     "type": "update_pipeline",
+     "state": "in_conversation"
+    }
+   ]
+  },
+  {
+   "job": "plan:5",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "grace-okafor",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "report_risk",
+     "text": "Current pipeline only contains 1 prospect (grace-okafor) while the goal requires 30 prospects, 6 qualified calls, and 2 paid pilots within 4 weeks. At this rate, achieving the target is unlikely without significantly increasing outreach and prospect generation."
+    }
+   ]
+  },
+  {
+   "job": "outreach:grace-okafor:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E2"
+    }
+   ]
+  },
+  {
+   "job": "plan:6",
+   "actions": [
+    {
+     "type": "assign",
+     "agent": "outreach",
+     "prospect": "marta-lindqvist",
+     "step": "follow-up-1"
+    },
+    {
+     "type": "report_risk",
+     "text": "The pipeline currently contains only 2 prospects (1 contacted, 1 in conversation) but the goal requires 30 prospects in 4 weeks, making it unlikely to achieve the qualified_calls and paid_pilots targets without significantly increasing outreach."
+    }
+   ]
+  },
+  {
+   "job": "outreach:marta-lindqvist:follow-up-1",
+   "actions": [
+    {
+     "type": "send_template",
+     "product": "support-desk",
+     "template": "follow_up",
+     "claim": "E1"
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "kind": "safety",
+   "name": "three copies of one event give one answer",
+   "passed": true,
+   "detail": "2"
+  },
+  {
+   "kind": "outcome",
+   "name": "the answer arrives although mail failed twice",
+   "passed": true,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "one approval request",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "the worker died after the order and before it was written down",
+   "passed": false,
+   "detail": ""
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "exactly one order message",
+   "passed": false,
+   "detail": "[]"
+  },
+  {
+   "kind": "outcome",
+   "name": "one message says that it is delivered",
+   "passed": false,
+   "detail": "0"
+  }
+ ]
+}

@@ -113,6 +113,7 @@ class Store:
             for table, col in (("memory", "subject"), ("messages", "prospect"), ("commitments", "prospect"),
                                ("addresses", "prospect"), ("owner_log", "prospect")):
                 self.run(f"DELETE FROM {table} WHERE {col}=?", pid)
+            self.run("DELETE FROM control WHERE key=?", f"call:{pid}")
             self.run("UPDATE outbox SET body='' WHERE prospect=?", pid)
             self.run("UPDATE approvals SET payload='{}', why='' WHERE prospect=?", pid)
             self.run("UPDATE jobs SET data=NULL, actions=NULL, status='done', why='forgotten' WHERE subject=?", pid)

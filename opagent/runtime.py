@@ -17,6 +17,7 @@ from .trace import digest
 
 RETRY_S = (2, 4, 8, 30, 120, 600)
 CLOSED = ("declined", "opted_out", "forgotten", "no_reply", "handed_to_owner")
+SETTLED = {"call_booked": ("call_booked", "pilot_ordered"), "pilot_ordered": ("pilot_ordered",)}      # state -> what may follow it
 PLAN_SIZE = 12
 CORRECTIONS = 2             # how often a live model may correct the form of one answer
 
@@ -446,6 +447,12 @@ class Runtime:
         return aid
 
     def _state(self, pid, state, ref, note=None):
+        """A booked call or a placed order is not undone by a later message. If they seem to want that, the owner hears it."""
+        now = self.store.prospect(pid)["state"]
+        if now in SETTLED and state not in SETTLED[now]:
+            if state != "in_conversation":
+                self.store.tell_owner(self.clock.now(), "change after a settled result", pid, f"{now}, and now: {state}")
+            return
         self.services.pipeline_update(f"{pid}:{state}:{ref}", pid, state, note or "")
         self.store.set_state(pid, state, self.clock.now(), note)
 
@@ -516,7 +523,14 @@ class Runtime:
         pid = job["subject"]
         slots = self.services.slots()
         slot = next((s for s in slots if s["id"] == a.get("slot")), None)
+        mine = self.store.get(f"call:{pid}")
+        if mine and mine["job"] != job["id"]:                  # a call exists: the calendar service has no "move", so a person does it
+            self.store.tell_owner(self.clock.now(), "call change", pid, f"Booked: {mine['text']}. They now ask for: {slot['text'] if slot else 'another time'}")
+            self._send(pid, f"{job['id']}:{i}", f"Your call is in the calendar for {mine['text']}. I cannot move it myself, so I have asked the owner to change it. "
+                       "Until you hear from us, that time stands.", None, agent["id"], job["id"])
+            return "stop"
         if slot and self.services.book(f"{pid}:call", slot["id"], pid):
+            self.store.put(f"call:{pid}", {"job": job["id"], "text": slot["text"]})
             self._state(pid, "call_booked", job["id"], slot["text"])
             return None
         self._send(pid, f"{job['id']}:{i}", "That time is no longer open. Open times: " + " or ".join(s["text"] for s in slots[:3]) + ".",
@@ -550,6 +564,12 @@ class Runtime:
                 pay |= {"price_name": name, "usd": round(self.policy.price(pid, prod["id"], name) * (1 - int(m[1]) / 100), 2)}
             self._ask(pid, a.get("kind") if a.get("kind") in ("discount", "unsupported_claim") else "question", pay)
             return None
+        if self.store.one("SELECT 1 x FROM orders WHERE prospect=? AND product=? AND state!='failed'", pid, prod["id"]) or self.store.one(
+                "SELECT 1 x FROM approvals WHERE prospect=? AND kind='pilot_order' AND status='approved' AND used_by IS NULL AND payload LIKE ?", pid, f'%"{prod["id"]}"%'):
+            self.store.tell_owner(self.clock.now(), "accepted again", pid, f"They already have an order for {prod['id']}. No second one was asked for")
+            self._send(pid, f"{job['id']}:{i}", "You already have this order with us, so I have not placed a second one. If you do want another, tell me and I will ask the owner.",
+                       None, agent["id"], job["id"])
+            return "stop"
         name = prod["delivery"]["order_price"]
         now_usd, quote = self.policy.price(pid, prod["id"], name), self.policy.last_quote(pid, prod["id"], name)
         text, _ = self._source_text(job)

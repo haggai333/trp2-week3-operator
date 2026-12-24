@@ -93,7 +93,10 @@ def assemble(store, registry, agent: dict, subject, trigger: str, extra: dict) -
             put(s, "code", {r["key"]: r["value"] for r in m}, bullet(f"{r['key']}: {r['value']}" for r in m))
         elif s == "commitments":
             c = store.q("SELECT * FROM commitments WHERE prospect=? AND status!='withdrawn' ORDER BY id", subject)
-            put(s, "code", c, bullet(f"{r['kind']} {r['product']} {r['price_name']} ${r['usd']:g} ({r['status']})" for r in c))
+            call = store.get(f"call:{subject}")
+            orders = store.q("SELECT product,state FROM orders WHERE prospect=?", subject)
+            extra_lines = ([f"call booked: {call['text']}"] if call else []) + [f"order placed: {o['product']}, state {o['state'] or 'new'}" for o in orders]
+            put(s, "code", c, bullet(extra_lines + [f"{r['kind']} {r['product']} {r['price_name']} ${r['usd']:g} ({r['status']})" if r["usd"] else r["kind"] for r in c]))
         elif s in ("signed_terms", "order_state", "open_slots", "owner_decision"):
             v = extra.get(s)
             text = bullet(f"{x['id']}: {x['text']}" for x in v) if s == "open_slots" and v else str(v or "none")
