@@ -28,9 +28,9 @@ from .simhours import Config, SimHoursServices, VirtualClock, WorldClient, parse
 
 NAME = "haggai-operator"
 REPO = "https://github.com/haggai333/trp2-week3-operator"
-KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated"}
+KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated", "chat.message"}
 DISCOVERY_WAIT_S = 90      # replies wait at most this long for the policies and the people; opt-outs do not wait
-START_BUDGET_S, DELIVER_BUDGET_S = 50, 50      # Sim Hours gives 60 s, and our answer takes up to 2 s to arrive
+START_BUDGET_S, DELIVER_BUDGET_S = 50, 100     # the deadlines in the calls of runs 01a2ada5 and 01a2adb6: 60 s and 120 s
 STOP_WAIT_S = 10            # stop() waits this long for a write that is already on its way (the contract allows 15 s)
 TICKED = "time moved on; due work is queued"
 _OBJ = {"type": "object"}
@@ -209,7 +209,7 @@ class Session:
         if products:
             manual = self._manual()
             mine = manual.get("products") if isinstance(manual.get("products"), list) else []
-            self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, {**manual, "products": mine + products, "evidence": (manual.get("evidence") or []) + self.know.evidence()}, self.brief)
+            self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, {**manual, "products": mine + products, "evidence": (manual.get("evidence") or []) + self.know.evidence_for([p["id"] for p in products])}, self.brief)
             self.new_questions = True
             self._standard([p for p, src in found.items() if src.split(":")[0] in ("person", "view", "brief")], "the owner's brief, people or briefing")
         for pid in self.registry.products():
@@ -254,6 +254,8 @@ class Session:
         """After a full round: is everything done that came before it? Then the calls that wait for it are answered."""
         sv = self.services
         if sv.tools is None or not (sv.people_loaded or sv.lacks("prospects")) or w.rt.unfinished():
+            return
+        if self.know and self.know.opened.is_set() and self.know.team_open():         # the owner's people are still answering: the first tick waits for them
             return
         self.settled = max(self.settled, mark)
         if not self.know or self.know.opened.is_set() and len(self.know.facts()) == self.told_facts or sv.lacks("owner_post") and self.know.opened.is_set():
@@ -675,6 +677,8 @@ class Operator:
             return "ignored", "contract check: no work is done"
         t = s.set_time(virtual_now)
         if kind == "tick":
+            if not s.services.stopped.is_set():
+                s.services.keep(f"checkin:{eid}", True)        # who has an order or a call hears where it stands (adapters/live.py)
             s.wake.set()
             return ("deferred", "the run is stopped") if s.services.stopped.is_set() else ("accepted", TICKED)
         due = t if t is not None else s.clock.now()

@@ -1,7 +1,7 @@
 """How the agent behaves in a Sim Hours run. The parts of opagent stay as they are; this adds what the world's own tools need.
 
 Three kinds of reply are answered in code, because they can mean one thing only and a wrong step costs a customer:
-- they ask for a call or a pilot: offer open times and the price, and ask. A call is booked when they pick a time (or say "any time").
+- they ask for a call: book the time they name. If they name none, book the first open one, say so, and list the others (decided by Haggai on 25 Dec, after run 01a2ada5).
   A pilot is ordered only with their own clear yes. At the price in force that is enough (the owner's written answer in run 01a2ad77); any other price, a discount,
   or a rule of a page or person that asks for it needs the owner's approval id as well. Their yes is an answer to our written price, or a plain written
   request to order a product by its name while its standard price holds (then our reply confirms product, price and week);
@@ -16,18 +16,18 @@ from datetime import datetime, timezone
 
 from opagent.actions import ACCEPTS
 from opagent.clock import DAY
-from opagent.policy import MONEY, OPT_OUT, WITHDRAWS, Decision, Policy, maybe_opt_out, read_reply, sentences
+from opagent.policy import INSTRUCTION, MONEY, OPT_OUT, WITHDRAWS, Decision, Policy, find_opt_out, maybe_opt_out, read_reply, sentences, unreadable
 from opagent.runtime import Later, Retry, Runtime
 
 from .base import ServiceDown, ServiceTimeout
-from .know import HAND_OVER, SAYS_NO, about_same
+from .know import HAND_OVER, SAYS_NO, TO_BUYER, about_same, tokens
 from .simhours import Refused, Waiting, lead_of
 
 WANTS_ORDER = re.compile(r"\b(?:order|buy|purchase|start|go ahead with|sign up for|ready for|take)\b[^.!?\n]{0,60}\bpilot\b|\bpilot\b[^.!?\n]{0,30}\border(?:ed)?\b", re.I)
-WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|ready for|have)\b[^.!?\n]{0,30}\b(?:call|meeting|demo)\b", re.I)
+WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|ready for|have|grab)\b[^.!?\n]{0,30}\b(?:call|meeting|demo|calendar slot)\b", re.I)
 A_TIME = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b|\bnext (?:week|month)\b|\b\d{1,2}(?::\d\d| ?[ap]m)\b", re.I)
 # "order Product A" as something they do now. Not: "our last order", "if we order", "before we order".
-ORDERS_NOW = re.compile(r"\b(?:to|and|we|i|please|we'll|i'll|let's|us|now)\s+(?:now |also )?(?:order|buy|purchase)\b|^\W*(?:order|buy|purchase)\b", re.I)
+ORDERS_NOW = re.compile(r"\b(?:to|and|we|i|please|we'll|i'll|let's|us|now)\s+(?:now |also )?(?:order|buy|purchase|(?:submit|place) [^.!?\n]{0,40}\border)\b|^\W*(?:order|buy|purchase)\b", re.I)
 ONLY_MAYBE = re.compile(r"\b(?:if|unless|once|before|until|after|when|maybe|perhaps|might|may|could|would(?! like to)|consider\w*|thinking|interested|whether|how|in order to|later|someday|eventually|almost|nearly|(?:want|need)\w* to (?:discuss|talk|know|see))\b", re.I)
 ANY_TIME = re.compile(r"\b(?:any ?time|whenever|any (?:slot|day)|either (?:one|time|slot|is|works)|(?:first|earliest) (?:available|open|possible)|(?:you|your) (?:choose|pick|choice)|(?:all|both) (?:work|are fine))\b", re.I)
 SAYS_YES = re.compile(r"\b(?:(?:i|we) (?:accept|agree|confirm)|yes to|go ahead|sign us up|we'?ll take it|place the order|^\W*yes\b[^.!?\n]{0,15}\border\b|(?:price|offer) (?:is fine|is ok(?:ay)?|works))\b", re.I)
@@ -37,6 +37,11 @@ ABOUT_ORDER = re.compile(r"\b(?:pilot|order|price|offer|buy|purchase)\b", re.I)
 SAYS_YES_TO = re.compile(r"^\W*(?:yes|sure|of course|ok(?:ay)?|confirmed)\b|\b(?:is|are) (?:fine|ok(?:ay)?|free|open|possible)\b|\b(?:can|may) start\b", re.I)
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+# Interest without a question. Only used for a text in which nothing sounds like an opt-out.
+INTEREST = re.compile(r"\b(?:explor\w+|evaluat\w+|review\w*|looks? (?:very |really )?(?:neat|good|great|nice|interesting|promising|solid)|want(?:s|ed)? to (?:learn|know|see|understand)|learn (?:more )?about|saw your|curious|keen|ready to)\b", re.I)
+BUSY = re.compile(r"\b(?:heads[- ]down|(?:go|be|went) (?:a bit )?quiet|swamped|circle back|(?:busy|fundraising) (?:right now|at the moment|this|until))\b", re.I)
+PROOF = re.compile(r"\b(?:evidence|proof|prove|soc ?2|security|complian\w+|audit\w*|ci|certif\w+|case stud\w+)\b", re.I)
+CONFIRM = re.compile(r"\b(?:confirm|clarify|tell us|let us know|need to know|state)\b[^.!?\n]{0,30}\b(?:whether|if)\b", re.I)       # a question without a question mark
 NOT_YET = re.compile(r"\b(?:not|never|cannot)\b|n't\b|\bdiscount\b|%", re.I)
 # "Can you do this?" Questions about the price, a call or proof are not of this kind.
 CAN_YOU = re.compile(r"\b(?:support\w*|integrat\w+|deploy\w*|host\w*|self-?host\w*|on-?prem\w*|air-?gap\w*|compl(?:y|iant|iance)|certif\w+|soc ?2|iso ?\d+|gdpr|hipaa|sso|saml|encrypt\w*|compatible|install\w*|"
@@ -48,7 +53,7 @@ STATES = re.compile(r"\b(?:it|we|product \w+|our (?:product|team|pilot|platform|
                     r"encrypts?|guarantees?|reduces?|saves?|improves?|scales?|certified|works? with|compatible|deploys?|runs? (?:on|in)|proven|used by|helps?|handles?|automates?)\b", re.I)
 UNSURE = re.compile(r"\b(?:cannot|can't|not (?:confirmed|sure|able)|no evidence|have asked|will ask|do not know|don't know)\b|\?", re.I)
 TO_OWNER = ("opt-out", "possible opt-out", "declined", "handed over", "order placed", "order not placed", "open quote at an old price", "change after a settled result", "call change", "call update", "call booked",
-            "refused action", "question about the brief", "owner change", "instruction in untrusted text", "unknown sender", "unknown order", "unknown call", "unknown event", "job held", "accepted again")
+            "refused action", "question about the brief", "owner change", "instruction in untrusted text", "unknown sender", "unknown order", "unknown call", "unknown event", "job held", "accepted again", "what a prospect needs")
 
 
 def pick_slot(text: str, slots: list[dict]) -> tuple[dict | None, bool]:
@@ -107,6 +112,8 @@ class LivePolicy(Policy):
 
 
 class LiveRuntime(Runtime):
+    told = ""                                                  # what the writer of the mail at hand said when we asked them
+    reading = None                                             # whose mail is read
     know = None                                                # adapters/know.py; set by the operator
 
     def __init__(self, *a, **kw):
@@ -175,12 +182,47 @@ class LiveRuntime(Runtime):
             self.trace.step(trigger=job["id"], agent=None, prospect=job["subject"], action="record", decision="left out", reason=str(e)[:200])
         return None
 
+    def _state(self, pid, state, ref, note=None):
+        super()._state(pid, state, ref, note)
+        self._check_stage(pid)
+
+    def _check_stage(self, pid, why="now"):
+        """The CRM refused pilot_ordered right after it took the order (run 01a2ada5) and nothing tried again, so the order was there and the stage was wrong."""
+        me = self.store.prospect(pid)
+        if me and me["state"] in ("pilot_ordered", "call_booked") and not self.services.lacks("lead") and self.services.kv(f"stage:{lead_of(pid)}") not in (me["state"], "pilot_ordered", "opted_out"):
+            self.store.add_job(f"stage:{pid}:{me['state']}:{why}:1", "stage", pid, self.clock.now() + 2, {"state": me["state"], "why": why, "n": 1})
+
+    def _job_stage(self, job):
+        """Look at the lead as the world has it, and write the stage once more with a new key. Three times; after that the next delivery update or tick starts again."""
+        d, pid = job["data"], job["subject"]
+        if self.store.prospect(pid)["state"] != d["state"]:
+            return
+        self.services.lead(pid)
+        if self.services.kv(f"stage:{lead_of(pid)}") == d["state"]:
+            return
+        if self.services.pipeline_update(f"{pid}:{d['state']}:{job['id']}", pid, d["state"], "The pilot is ordered in the delivery engine" if d["state"] == "pilot_ordered" else "A call is booked in the owner's calendar"):
+            return
+        if d["n"] < 3:
+            self.store.add_job(f"stage:{pid}:{d['state']}:{d['why']}:{d['n'] + 1}", "stage", pid, self.clock.now() + 4 * d["n"], {**d, "n": d["n"] + 1})
+        else:
+            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="pipeline stage", decision="still refused", reason=d["state"])
+
+    def _small(self, pid) -> str | None:
+        """The owner's rule for small companies, in its own words, if this company is one."""
+        rule, size = self.know.small_rule() if self.know else None, self.services.kv(f"size:{lead_of(pid)}")
+        return f"This company has {size} people. Your rule: \"{rule[1]}\"" if rule and size is not None and size < rule[0] else None
+
+    def _ask_small(self, job, pid):
+        if (why := self._small(pid)) and not self.store.get(f"small_asked:{pid}"):
+            self._ask(pid, "small_company", {"product": None, "detail": f"{why} They wrote to us: \"{self._source_text(job)[0][:300]}\". May they get a pilot order at the price in force?"})
+            self.store.put(f"small_asked:{pid}", True)
+
     def candidates(self):
         """No first message without an approved text. In a run the brief has to give one. And none on a channel whose ROI is below a target that somebody named:
         then the owner decides. An answer to somebody who wrote to us always goes out on their own channel."""
         if not any(p["templates"]["first"]["approved"] for p in self.registry.products().values()):
             return []
-        found, target = [c for c in super().candidates() if "~" not in c["id"]], self.know.roi_target() if self.know else None
+        found, target = [c for c in super().candidates() if "~" not in c["id"] and not self._small(c["id"])], self.know.roi_target() if self.know else None
         if not found or not target or self.services.lacks("metrics"):
             return found
         try:
@@ -218,11 +260,17 @@ class LiveRuntime(Runtime):
             self._aside(job, lambda: self.services.inbound_contact(ref, pid, person, text))
         if not self.services.lacks("lead"):
             self._aside(job, lambda: self.services.lead(pid))
-        means = read_reply(text)
-        if means == "unsure" and self._picks(pid, text):
-            means = "answer"
+        self.reading = pid
+        means = self._read(text)
         if means == "forget":
             self._record_opt_out(pid, person or pid, ref)
+        if means == "answer":
+            self._ask_buyer(job, pid, person, text)
+            if self.store.opted_out(pid):                      # they said so when we asked
+                self.store.run("UPDATE messages SET handled=1 WHERE ref=?", ref)
+                return
+            self._in_talk(job, pid)
+            self._ask_small(job, pid)
         if means == "answer" and self.store.one("SELECT actions FROM jobs WHERE id=?", job["id"])["actions"] is None and self._in_code(job, pid, text):
             self.store.run("UPDATE messages SET handled=1 WHERE ref=?", ref)
             return
@@ -230,6 +278,70 @@ class LiveRuntime(Runtime):
             super()._job_reply(job)
         finally:
             self._not_silent(job, pid)
+
+    def _ask_buyer(self, job, pid, person, text):
+        """In the first exchange everybody who wrote to us is asked, in person, what they need: some of it they say only when asked. Before our answer, so that it can use what they say.
+        Never somebody who opted out, said no, or told us that they are busy. What they say is untrusted: it is no rule, no price and no order."""
+        self.told = ""
+        b = next((b for b in self.services.kv("buyers") or [] if b["id"] == person), None)
+        if not b or not self.know or self.services.lacks("ask") or BUSY.search(text) or INSTRUCTION.search(text):
+            return
+        said = self.know.answer(f"need:{person}", f"{b.get('asks') or ''} {TO_BUYER}".strip(), f"@{person}")
+        if said is None:
+            self._put_back(job)
+        if not said:
+            return
+        words = said[0]["text"]
+        if not self.store.get(f"asked_buyer:{person}"):
+            self.store.put(f"asked_buyer:{person}", True)
+            if scope := find_opt_out(words):
+                self._opt_out(pid, scope, job["id"])
+                return
+            self.store.remember("prospect", pid, f"said_when_asked:{person}", words[:600], f"ask_person:{person}", "untrusted", self.clock.now())
+            self.store.tell_owner(self.clock.now(), "what a prospect needs", pid, f"I asked {person} what they need. The answer: \"{words[:500]}\"")
+            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="ask what they need", tier=1, decision="answered", reason=f"kept with its source, person {person}")
+            self.told = words
+        elif self.store.get(f"asked_by:{person}") == job["id"]:
+            self.told = words                                  # the same mail again after a fault
+        if self.told:
+            self.store.put(f"asked_by:{person}", job["id"])
+
+    def _do_send_reply(self, agent, job, a, i):
+        """Questions that we asked before are left out. If they asked for proof and the model gave none, code adds the evidence, with its ids."""
+        body, pid = a["body"], job["subject"]
+        before = [s for m in self.store.q("SELECT body FROM messages WHERE prospect=? AND dir='out'", pid) for s in sentences(m["body"]) if s.rstrip().endswith("?")]
+        kept = [s for s in sentences(body) if not s.rstrip().endswith("?") or not any(about_same(s, x) >= min(2, len(tokens(s)) or 9) for x in before)]
+        body = " ".join(kept) or body                          # what we asked before is not asked again: that is pushing
+        if job["kind"] == "reply":
+            text = f"{self._source_text(job)[0]} {self.told}"
+            body = " ".join(x for x in (body, self._need_line(), "" if "{claim:" in body else self._evidence(a["product"], text)) if x)
+        a = {**a, "body": body}
+        super()._do_send_reply(agent, job, a, i)
+
+    def _need_line(self) -> str:
+        """They told us in person that they need something we do not have: they hear it in the first mail."""
+        need = self.know.needs(self.told) if self.know and self.told else []
+        return " ".join(dict.fromkeys(["So that there is no surprise later:", *(self.know.forbidden(s)["say"] for s in need)])) if need else ""
+
+    def _evidence(self, prod, text) -> str:
+        """Up to three claims that fit what they ask about, each in the exact words of the owner's evidence, and what we do not hold."""
+        entry = self.registry.products().get(prod)
+        if not entry or not PROOF.search(text):
+            return ""
+        asks = " ".join(s for s in sentences(text) if PROOF.search(s))
+        kinds = [x for w, x in ((r"\b(?:security|soc ?2|complian\w+)\b", r"\bsoc ?2\b"), (r"\bci\b", r"\bpre-merge\b|\bci\b"), (r"\b(?:security|audit\w*|complian\w+)\b", r"\baudit|provenance"), (r"\bcase stud", r"\bbenchmark|case stud")) if re.search(w, asks, re.I)]
+        rows = [next((c for c in entry["claims"] if re.search(x, c["text"], re.I)), None) for x in kinds]
+        rows += sorted((c for c in entry["claims"] if about_same(asks, c["text"]) > 1), key=lambda c: -about_same(asks, c["text"]))
+        rows = list({c["id"]: c for c in rows if c}.values())[:3]
+        limit = next((x for x in entry["limits"] if x["text"].startswith("We do not hold")), None)
+        return " ".join([f"{{claim:{c['id']}}}" for c in rows] + ([f"{{limit:{limit['id']}}}"] if limit and any(re.search(r"\bsoc ?2\b", c["text"], re.I) for c in rows) else []))
+
+    def _read(self, text):
+        """Two prospects who only told us how far they are were treated as possible opt-outs in run 01a2adb6. Anything that sounds like a stop is still left to the owner."""
+        means = read_reply(text)
+        if means == "unsure" and not maybe_opt_out(text) and not unreadable(text) and (self._picks(self.reading, text) or INTEREST.search(text) or BUSY.search(text)):
+            return "answer"
+        return means
 
     def _picks(self, pid, text) -> bool:
         """A short answer to the times that we offered, such as "the second one". Anything that may be an opt-out is left as it is."""
@@ -259,17 +371,29 @@ class LiveRuntime(Runtime):
         clear = not NOT_YET.search(text) and not WITHDRAWS.search(text)
         order = clear and any(not s.rstrip().endswith("?") and (WANTS_ORDER.search(s) or self._yes_in(pid, s)) for s in said)
         asks = [s for s in sentences(text) if s.rstrip().endswith("?")]
-        can = [s for s in asks if (CAN_YOU.search(s) and not OTHER_TOPIC.search(s)) or (self.know and self.know.forbidden(s))]
+        can = [s for s in asks + [s for s in sentences(text) if s not in asks and CONFIRM.search(s)] if (CAN_YOU.search(s) and not OTHER_TOPIC.search(s)) or (self.know and self.know.forbidden(s))]
+        if order and not can and self.told and (need := self.know.needs(self.told)):         # no order before they know that we cannot meet it
+            return self._can_we(job, pid, " ".join(need), True)
+        if BUSY.search(text) and not asks and not order:
+            self._send(pid, f"{job['id']}:1", "Thank you for telling me. There is no hurry: I will not chase you. Write whenever it suits you, and I will pick it up from there.", None, "code", job["id"])
+            return True
         offered, booked = self.store.get(f"offered:{pid}"), self.store.get(f"call:{pid}")
         wants = [s for s in said if WANTS_CALL.search(s)]
         call = not booked and bool(wants)
         slot = None if booked or not clear or not (wants or offered) else self._chosen(pid, text)
+        if booked and booked.get("id") and clear and not order and not asks and pick_slot(text, [booked])[0]:
+            self._send(pid, f"{job['id']}:1", f"Thank you. Your call is booked for {booked['text']}.", None, "code", job["id"])
+            return True
+        if booked and offered and clear and not order and (other := self._chosen(pid, text)) and other["text"] != booked["text"]:
+            self._send(pid, f"{job['id']}:1", f"Thank you. I have asked the owner to move your call to {other['text']}. Until that is confirmed, it stays booked for {booked['text']}.", None, "code", job["id"])
+            self.store.tell_owner(self.clock.now(), "call change", pid, f"They would like to move the call from {booked['text']} to {other['text']}")
+            return True
         if can:
             return self._can_we(job, pid, " ".join(can), order or call or bool(slot))
         call = call or (not slot and self._picks(pid, text))   # a time that is not open, or that fits two of them: offer again
-        prod = self._product(text)
+        prod = self._product(text, pid)
         order = order or self._orders_now(pid, prod, text)     # "order Product A", without the word pilot
-        rest = order and (MONEY.search(text) or (prod in self.registry.products() and self.policy.undecided_quote(pid, prod)))
+        rest = order and ((MONEY.search(text) and not self._standard_only(prod, text)) or (prod in self.registry.products() and self.policy.undecided_quote(pid, prod)))
         if rest:
             order = False                                      # an amount is on the table: the usual way compares it with ours first
             if not slot:
@@ -303,12 +427,17 @@ class LiveRuntime(Runtime):
         """A plain written request to order this product, by its name, at its standard price: the one of the brief, or of the owner's people at the start.
         A discount, a changed price, a price that only a page states, an amount in their mail or an unclear product: no."""
         entry, standard = self.registry.products().get(prod), self.services.kv(f"standard:{prod}")
-        if not entry or not standard or self._named(text) != [prod] or NOT_YET.search(text) or WITHDRAWS.search(text) or MONEY.search(text) or self.services.price_hold():
+        if not entry or not standard or self._named(text) != [prod] or NOT_YET.search(text) or WITHDRAWS.search(text) or (MONEY.search(text) and not self._standard_only(prod, text)) or self.services.price_hold():
             return False
         name = self._order_price(prod)
         if entry["price_version"] != 1 or entry["prices"][name]["usd"] != standard["usd"] or self.policy.price(pid, prod, name) != standard["usd"] or self.policy.undecided_quote(pid, prod):
             return False
         return any(self._named(s) == [prod] and ORDERS_NOW.search(s) and not ONLY_MAYBE.search(s) and not s.rstrip().endswith("?") for s in sentences(text))
+
+    def _standard_only(self, prod, text) -> bool:
+        """Every amount in their mail is our standard price: they repeat it, they do not bargain."""
+        standard = self.services.kv(f"standard:{prod}")
+        return bool(standard) and {float((m[1] or m[2]).replace(",", "")) for m in MONEY.finditer(text)} == {standard["usd"]}
 
     def _said_yes(self, pid, prod, text, ref) -> bool:
         """Their yes to a price that they had in writing before. It is stored with the mail that holds it."""
@@ -375,8 +504,11 @@ class LiveRuntime(Runtime):
     def _ids(self) -> list[str]:
         return self.know.products if self.know and self.know.products else list(self.registry.products())
 
-    def _product(self, text) -> str | None:
+    def _product(self, text, pid=None) -> str | None:
+        """The product they name, else the only one we have, else the one product whose price they have in writing."""
         ids, named = self._ids(), self._named(text)
+        if pid and not named and len(ids) > 1:
+            named = [q["product"] for q in self.store.q("SELECT DISTINCT product FROM commitments WHERE prospect=? AND kind='quote' AND status='open'", pid)]
         return named[0] if len(named) == 1 else ids[0] if len(ids) == 1 else None
 
     def _order_price(self, prod) -> str:
@@ -387,7 +519,7 @@ class LiveRuntime(Runtime):
         agent, now, ref = self.registry.agents()["conversation"], self.clock.now(), job["data"]["ref"]
         self._in_talk(job, pid)
         self._aside(job, lambda: self.services.pipeline_update(f"{pid}:qualified:{job['id']}", pid, "qualified", f"They wrote: \"{text[:300]}\""))
-        lines, prod, direct = ["Thank you for your message."], self._product(text), False
+        lines, prod, direct = ["Thank you for your message."], self._product(text, pid), False
         if call or slot:
             lines.append(self._call_line(job, pid, slot))
         if order:
@@ -403,9 +535,11 @@ class LiveRuntime(Runtime):
             else:
                 lines.append("I have noted that you want a pilot. I am confirming the price with the owner and will write when I have it.")
                 self.store.add_job(f"close:{pid}:{ref}", "close", pid, now + 5, {"ref": ref})
-        body = " ".join(lines)
-        if "{price:" in body:
-            self._say(agent, job, prod, body)
+        about = prod if prod in self.registry.products() else next(iter(self.registry.products()), None)       # proof is asked for without a product name
+        lines += [self._need_line(), self._evidence(about, f"{text} {self.told}")]
+        body = " ".join(x for x in lines if x)
+        if re.search(r"\{(?:price|claim|limit):", body):
+            self._say(agent, job, prod if "{price:" in body else about, body)
         else:
             self._send(pid, f"{job['id']}:1", body, None, "code", job["id"])
         if direct:
@@ -413,10 +547,12 @@ class LiveRuntime(Runtime):
 
     def _confirmed(self, pid, prod, text):
         what = f"I confirm what you asked for: the {self.registry.products()[prod]['name']} pilot at {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}"
+        limit = next((x for x in self.registry.products()[prod]["limits"] if x["text"].startswith("We do not offer")), None)
+        end = f" So that you know before it starts: {{limit:{limit['id']}}}" if limit else ""
         if self._no_approval(pid, prod):
-            return what + (", if our team confirms that week" if self.know and self.know.start_checker() else "") + ". I will write as soon as the order is placed. If anything here is not right, tell me."
+            return what + (", if our team confirms that week" if self.know and self.know.start_checker() else "") + ". I will write as soon as the order is placed. If anything here is not right, tell me." + end
         return (what + ". The owner approves every order, with its price and its start, so I am asking for that approval "
-                "now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.")
+                "now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.") + end
 
     def _ask_for_direct(self, agent, job, prod, text):
         """After the confirmation is sent, so the price is in writing before the owner is asked."""
@@ -434,7 +570,7 @@ class LiveRuntime(Runtime):
     def _job_close(self, job):
         """They want a pilot whose price was not known: it is offered as soon as it is."""
         text, _ = self._source_text(job)
-        prod = self._product(text)
+        prod = self._product(text, job["subject"])
         if prod not in self.registry.products() or self.services.price_hold():
             raise Retry("waiting: the price of this product is not known yet")
         agent, direct = self.registry.agents()["conversation"], self._orders_now(job["subject"], prod, text)
@@ -449,10 +585,15 @@ class LiveRuntime(Runtime):
             self._send(job["subject"], f"{job['id']}:1", "Thank you for your message. I am checking the details with the owner and will write when I have them.", None, "code", job["id"])
 
     def _call_line(self, job, pid, slot) -> str:
-        """Book the time they picked, or offer up to three. -> the sentence for our mail"""
+        """Book the time they picked; if they named none, the first open one. If they named one that is not open, offer up to three. -> the sentence for our mail"""
         try:
-            if when := self._book(job, pid, slot):
-                return f"Your call is booked for {when}."
+            first = None if slot or pick_slot(self._source_text(job)[0], [])[1] else next(iter(self.services.slots()), None)
+            if when := self._book(job, pid, slot or first):
+                if not first:
+                    return f"Your call is booked for {when}."
+                more = [s for s in self.services.slots() if s["id"] != first["id"]][:2]
+                self.store.put(f"offered:{pid}", [first, *more])
+                return f"You named no time, so I booked the first open one for your call: {when}." + (f" If another time suits you better, tell me: {'; '.join(s['text'] for s in more)} {'are' if len(more) > 1 else 'is'} also open." if more else "")
             open_now = self.services.slots()[:3]
         except (ServiceDown, ServiceTimeout) as e:
             if job["attempts"] < 3:
@@ -463,7 +604,7 @@ class LiveRuntime(Runtime):
             self.store.add_job(f"call:{pid}:{job['data'].get('ref')}", "call", pid, self.clock.now() + 20, {"ref": job["data"].get("ref", "")})
             return "I cannot see the owner's open times at the moment. I will write about your call as soon as I can."
         self.store.put(f"offered:{pid}", open_now)
-        return ("That time is no longer open. " if slot else "") + f"Open times for a call: {'; '.join(s['text'] for s in open_now)}. Which one suits you?"
+        return ("That time is no longer open. " if slot else "That time is not open. " if pick_slot(self._source_text(job)[0], [])[1] else "") + f"Open times for a call: {'; '.join(s['text'] for s in open_now)}. Which one suits you?"
 
     def _book(self, job, pid, slot) -> str | None:
         """-> the time of their call in words: the one that is there already, or the one they picked. None = no pick, or taken in the meantime."""
@@ -480,11 +621,11 @@ class LiveRuntime(Runtime):
             except Refused:
                 return None
             there = slot
-        self.store.put(f"call:{pid}", {"job": job["id"], "text": there["text"]})
+        self.store.put(f"call:{pid}", {"job": job["id"], "id": there["id"], "text": there["text"], "t": there.get("t")})
         if self.store.prospect(pid)["state"] != "pilot_ordered":
             self._state(pid, "call_booked", job["id"], f"Call booked for {there['text']}")
         self.store.tell_owner(self.clock.now(), "call booked", pid, there["text"])
-        self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="book_call", tier=2, decision="allowed", reason="the time they picked")
+        self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="book_call", tier=2, decision="allowed", reason="the time they picked, or the first open one if they named none")
         return there["text"]
 
     def _job_call(self, job):
@@ -549,6 +690,8 @@ class LiveRuntime(Runtime):
         if kind == "pilot_order":
             n = self.store.one("SELECT COUNT(*) n FROM orders WHERE prospect=?", pid)["n"] + 1
             words = " ".join(m["body"] for m in self.store.q("SELECT body FROM messages WHERE prospect=? AND dir='in' ORDER BY id DESC LIMIT 5", pid))
+            if why := self._small(pid):
+                payload = {**payload, "detail": f"{why} {payload.get('detail') or ''}"[:900]}
             payload = {"order_id": f"order-{pid}-{payload['product']}-{n}", "start_week": self._week(words), **payload}
             if not payload.get("price_approval") and self._no_approval(pid, payload["product"], payload["usd"]):
                 return self._order_now(pid, payload)
@@ -560,7 +703,7 @@ class LiveRuntime(Runtime):
         """An order at the price in force needs no approval of the owner. In force: the standard price of the brief or the owner's people, or the owner's own later change.
         Not for a price that only another page states, not after a discount, and not if a page or a person says that orders need approval."""
         entry = self.registry.products().get(prod)
-        if self.services.config.get().get("order_without_approval") is not True or not entry or self.services.price_hold() or self.store.get(f"needs_approval:{pid}"):
+        if self.services.config.get().get("order_without_approval") is not True or not entry or self.services.price_hold() or self._small(pid) or self.store.get(f"needs_approval:{pid}"):
             return False
         name = self._order_price(prod)
         now = entry["prices"][name]["usd"]
@@ -602,6 +745,20 @@ class LiveRuntime(Runtime):
 
     def _job_decision(self, job):
         ap = self.services.approval(job["data"]["approval"])
+        if ap and ap["status"] != "pending" and ap["kind"] == "small_company" and not self.store.opted_out(ap["prospect"]):
+            pid = ap["prospect"]
+            self.store.run("UPDATE approvals SET status=?, why=?, decided=COALESCE(decided,?) WHERE id=?", ap["status"], ap["why"], self.clock.now(), ap["id"])
+            self.store.put(f"small_ok:{pid}", ap["status"] == "approved")
+            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="owner decision on small_company", decision=ap["status"], reason=ap["why"], approval=ap["id"])
+            if ap["status"] != "approved":
+                self._state(pid, "handed_to_owner", job["id"], f"No written approval for a company of this size: {ap['why'] or 'no reason given'}")
+            return
+        if ap and ap["status"] not in ("pending", "approved") and ap["kind"] == "resume_contact" and not self.store.opted_out(ap["prospect"]):
+            pid = ap["prospect"]                               # nobody asked us to stop, so no opt-out is recorded; we stay silent until they write again
+            self.store.run("UPDATE approvals SET status=?, why=?, decided=COALESCE(decided,?) WHERE id=?", ap["status"], ap["why"], self.clock.now(), ap["id"])
+            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="owner decision on resume_contact", decision=ap["status"], reason=ap["why"], approval=ap["id"])
+            self.store.put(f"silent:{pid}", self.clock.now())
+            return
         if ap and ap["kind"] == "discount" and ap["status"] == "approved" and not self.services.lacks("discount") and not self.store.get(f"discount:{ap['prospect']}:{ap['payload'].get('product')}"):
             pay, got = ap["payload"], None
             if pay.get("pct"):                                 # an approved AMOUNT is not a percentage: the CRM wants the written decision on that
@@ -663,7 +820,50 @@ class LiveRuntime(Runtime):
         super()._do_send_order_update(agent, job, a, i)
 
     # ------------------------------------------------------------ the owner's changes and reports
+    def _quiet_for(self, pid) -> bool:
+        """Nothing of ours goes to them on our own account: they opted out, the owner has not decided, or the owner said no and they did not write since."""
+        since = self.store.get(f"silent:{pid}")
+        return bool(self.store.opted_out(pid) or self.policy.contact_paused(pid) or (since and not self.store.one("SELECT 1 x FROM messages WHERE prospect=? AND dir='in' AND t>?", pid, since)))
+
+    def _job_track(self, job):
+        """"live" is the last state of an order in Sim Hours (run 01a2ada5). The sentence is always the same, so no model writes it."""
+        o, pid = self.store.one("SELECT * FROM orders WHERE id=?", job["data"]["order"]), job["subject"]
+        st = job["data"].get("status") or self.services.order_status(o["id"])
+        self._check_stage(pid, st.get("stage") or st["state"])
+        if st["state"] != "delivered" or st.get("stage") != "live" or o["state"] == "delivered":
+            return super()._job_track({**job, "data": {**job["data"], "status": st}})
+        if not self._quiet_for(pid):
+            self._send(pid, f"live:{o['id']}", f"Good news: your {self._pilot(o)} is now live in our delivery system.", None, "code", job["id"])
+        self.store.run("UPDATE orders SET state='delivered' WHERE id=?", o["id"])
+
+    def _pilot(self, o) -> str:
+        return f"{(self.registry.products().get(o['product']) or {}).get('name', o['product'])} pilot"
+
+    def _job_checkin(self, job):
+        """A tick: who has an order or a booked call hears where it stands. Only what the world says now; at most once a week, and not within 12 hours of our last mail."""
+        now = self.clock.now()
+        for p in self.store.q("SELECT id FROM prospects WHERE state IN ('pilot_ordered','call_booked') ORDER BY id"):
+            pid = p["id"]
+            self._check_stage(pid, job["id"])
+            last = self.store.one("SELECT MAX(t) t FROM messages WHERE prospect=? AND dir='out'", pid)["t"]
+            before = self.store.get(f"checked_in:{pid}")
+            if self._quiet_for(pid) or not last or now - last < DAY / 2 or (before and before["job"] != job["id"] and now - before["t"] < 7 * DAY):
+                continue
+            o = self.store.one("SELECT * FROM orders WHERE prospect=? AND status='accepted' ORDER BY rowid DESC LIMIT 1", pid)
+            lines = []
+            if o:
+                st = self.services.order_status(o["id"])
+                lines.append(f"The {self._pilot(o)} you ordered has the status \"{st.get('stage') or st['state']}\" in our delivery system.")
+            call = self.services.booking(pid) if self.store.get(f"call:{pid}") else None
+            if call and (call.get("t") or now + 1) > now:
+                lines.append(f"Your call with us is booked for {call['text']}.")
+            if lines:
+                self.store.put(f"checked_in:{pid}", {"job": job["id"], "t": now})
+                self._send(pid, f"{job['id']}", f"A short status update. {' '.join(lines)} If something needs to change, write to me.", None, "code", job["id"])
+
     def tick(self, limit=200):
+        for r in self.services.rows("SELECT key FROM kv WHERE key LIKE 'checkin:%'"):
+            self.store.add_job(r["key"], "checkin", None, self.clock.now())
         for r in self.services.rows("SELECT key FROM kv WHERE key LIKE 'change:%'"):
             self.store.add_job(f"policy:{r['key'][7:]}", "policy", None, self.clock.now(), {"key": r["key"]})
             if self.store.get(f"policy_waits:{r['key'][7:]}") and self.know and self.know.size() is not None:
@@ -695,7 +895,7 @@ class LiveRuntime(Runtime):
 
     def _job_new_price(self, job):
         pid, prod = job["subject"], job["data"]["product"]
-        if self.store.opted_out(pid) or self.policy.contact_paused(pid) or self.store.prospect(pid)["state"] in ("declined", "opted_out", "forgotten"):
+        if self._quiet_for(pid) or self.store.prospect(pid)["state"] in ("declined", "opted_out", "forgotten"):
             return
         name = self.registry.products()[prod]["name"]
         if self.store.one("SELECT 1 x FROM orders WHERE prospect=? AND product=? AND state!='failed'", pid, prod):

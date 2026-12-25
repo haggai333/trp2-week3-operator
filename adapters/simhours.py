@@ -22,9 +22,9 @@ from .mcpconn import MCPConn, ToolError
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "world_tools.json"
 RETRY_WAIT_S = 3
-CALL_TIMEOUT_S = 60      # longer than two questions that the world works off one after the other
-SLOW = {"ask_person": 75}                # an answer took about 25 s in run 01a2ad77, and the world answered nothing else meanwhile
-MAX_QUESTIONS = 2                        # at the same time
+CALL_TIMEOUT_S = 90      # longer than three questions that the world works off one after the other
+SLOW = {"ask_person": 100}                # an answer took about 25 s in run 01a2ad77, and the world answered nothing else meanwhile
+MAX_QUESTIONS = 3                        # at the same time
 MAX_TIMEOUTS, MAX_CALLS = 2, 8           # per key: two unknown results, or eight calls in all, then a person looks at it
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox(n INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, payload TEXT, due REAL, done INTEGER DEFAULT 0);
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS optouts(person TEXT PRIMARY KEY, t REAL);
 CREATE TABLE IF NOT EXISTS facts(key TEXT PRIMARY KEY, source TEXT, question TEXT, text TEXT, t REAL);
 """
 # Order of the world's pipeline stages. A lead never moves back, except out of an end state when they write again.
-RANK = {"new": 0, "contacted": 1, "qualified": 2, "call_booked": 3, "proposal_sent": 4, "pilot_ordered": 5}
+RANK = {"new": 0, "contacted": 1, "qualified": 2, "proposal_sent": 3, "call_booked": 4, "pilot_ordered": 5}      # a booked call is an end state, a price in writing is none
 WHY = {"contacted": "We are in contact with them", "qualified": "They asked for a next step in writing", "call_booked": "A call is booked", "proposal_sent": "They have our price in writing",
        "pilot_ordered": "The owner approved the pilot order and it is placed", "handed_to_owner": "The owner has to decide", "declined": "They said no, or we cannot give what they need",
        "opted_out": "They asked us to stop writing"}
@@ -336,7 +336,7 @@ class SimHoursServices:
                 return None
             theirs = self.rows("SELECT key FROM writes WHERE method='submit_order' AND (key=? OR json_extract(result,'$.id')=?)", str(f["order"]), str(f["order"]))
             oid = theirs[0]["key"] if theirs else str(f["order"])
-            data = {"state": self._means(f["state"], "delivered", "failed") or self._word(f["state"]), "stage": "", "note": str(f.get("note") or ""), "release": str(f.get("release") or "")}
+            data = {"state": self._means(f["state"], "delivered", "failed") or self._word(f["state"]), "stage": self._word(f["state"]), "note": str(f.get("note") or ""), "release": str(f.get("release") or "")}
             self.run("INSERT INTO deliveries VALUES(?,?) ON CONFLICT(order_id) DO UPDATE SET data=excluded.data", oid, json.dumps(data))
             return {"id": ev["id"], "kind": "delivery_updated", "order": oid, "status": data}
         if kind == "call.updated":
@@ -346,7 +346,7 @@ class SimHoursServices:
             who = mine[0]["key"].split(":")[0] if mine else f.get("prospect")
             return {"id": ev["id"], "kind": "call_updated", "prospect": who and str(who), "off": self._means(f["state"], "call_off") is not None,
                     "state": self._word(f["state"]), "note": str(f.get("note") or "")}
-        return {"id": ev["id"], "kind": kind}
+        return {"id": ev["id"], "kind": "noted" if kind == "chat.message" else kind}
 
     def try_change(self, ev: dict) -> bool:
         """An owner's change goes into this run's registry, so the next action uses it. False = not understood or not due."""
@@ -609,20 +609,23 @@ class SimHoursServices:
         row = next(iter(self.rows("SELECT * FROM writes WHERE key=? AND method='mail_send'", key)), None)
         return str(json.loads(row["result"]).get("id") or key) if row and row["status"] == "done" else None    # an open one is looked up in _write
 
-    def pipeline_update(self, key, prospect, state, note):
-        """The world's pipeline is a copy of ours. Without a tool for it our own record still moves on; nothing is written outside."""
+    def pipeline_update(self, key, prospect, state, note) -> bool:
+        """The world's pipeline is a copy of ours. Without a tool for it our own record still moves on; nothing is written outside. -> False if the world refused it"""
         stage = self.config.get().get("stages", {}).get(state, state)
         now = self.kv(f"stage:{lead_of(prospect)}")
         if stage is None or stage == now or (now == "opted_out" and "~" not in prospect) or (stage in RANK and RANK.get(now, -1) > RANK[stage]):
-            return
+            return True
+        if stage in ("proposal_sent", "call_booked") and now in (None, "new"):          # run 01a2adb6: "must contact or qualify before booking or proposing"
+            self.pipeline_update(f"{key}:contacted", prospect, "contacted", "")
         try:
             self._write("pipeline_update", key, {"prospect": lead_of(prospect), "state": stage, "note": (note or WHY.get(stage) or stage)[:1500]})
             self.keep(f"stage:{lead_of(prospect)}", stage)
         except Refused:
-            pass                                               # noted in _write; our own record moves on
+            return False                                       # noted in _write; our own record moves on, and adapters/live.py tries the stage again
         except Waiting as e:
             if self.stopped.is_set() or "no world tool" not in str(e):
                 raise
+        return True
 
     def prospects(self):
         return self._items("prospects")
@@ -635,6 +638,8 @@ class SimHoursServices:
         f = {k: pick(res, p) for k, p in (self._spec("lead").get("result") or {}).items()}
         if isinstance(f.get("stage"), str):
             self.keep(f"stage:{lead_of(pid)}", f["stage"])
+        if isinstance(f.get("size"), int) and not isinstance(f["size"], bool):
+            self.keep(f"size:{lead_of(pid)}", f["size"])
         return f
 
     def slots(self):
@@ -660,7 +665,7 @@ class SimHoursServices:
             t = self.slot_time(x.get("text") or x["id"])
             if (t is None or t > self.clock.now()) and x.get("open") is not False and str(x.get("open")).lower() not in ("booked", "taken", "busy", "false"):
                 out.append({"id": str(x["id"]), "text": self.slot_words(x.get("text") or x["id"]), "t": t})
-        return out
+        return sorted(out, key=lambda s: (s["t"] is None, s["t"] or 0))          # the world sorts by id, where d12 comes before d3 (run 01a2adb6)
 
     def slot_time(self, v) -> float | None:
         return parse_time(v) or day_slot(v, self.kv("run_start")) if isinstance(v, str) else None
@@ -678,7 +683,7 @@ class SimHoursServices:
         """The call that the world already has for this lead."""
         for x in self._items("bookings"):
             if str(x.get("prospect")) == lead_of(prospect) and self._means(x.get("state"), "call_off") is None:
-                return {"id": str(x["id"]), "text": self.slot_words(x.get("slot") or x["id"]), "ok": True}
+                return {"id": str(x["id"]), "text": self.slot_words(x.get("slot") or x["id"]), "t": self.slot_time(x.get("slot") or x["id"]), "ok": True}
         return None
 
     def book(self, key, slot, prospect):
@@ -804,7 +809,7 @@ class SimHoursServices:
             return json.loads(got[0]["data"])
         res = self._read_tool("order_status", {"order_id": order_id}) or {}
         f = {k: str(pick(res, p) or "") for k, p in (self._spec("order_status").get("result") or {}).items()}
-        return {"stage": "", "note": "", "release": "", **f, "state": self._means(f.get("state"), "delivered", "failed") or f.get("state") or "unknown"}
+        return {"note": "", "release": "", **f, "stage": f.get("stage") or f.get("state") or "", "state": self._means(f.get("state"), "delivered", "failed") or f.get("state") or "unknown"}
 
     def owner_task(self, key, payload):
         return str(self._write("owner_task", key, payload).get("id") or key)

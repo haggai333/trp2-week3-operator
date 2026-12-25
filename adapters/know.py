@@ -10,7 +10,7 @@ from opagent.policy import MONEY, sentences
 
 from .base import ServiceDown, ServiceTimeout
 
-MAX_ASKED, TRIES, IDLE_S = 20, 3, 5         # calls of ask_person per run; people per question; seconds without work before an optional question
+MAX_ASKED, TRIES, IDLE_S = 40, 3, 5         # calls of ask_person per run; people per question; seconds without work before an optional question
 GRACE_S, ANSWER_WAIT_S = 5, 80               # the first replies wait this long for a missing price; a reply that needs one answer is put back for at most this long
 CENTS = re.compile(r"(?<![\d,.])(\d[\d,]{2,11})\s?cents\b", re.I)
 NO_IDEA = re.compile(r"\b(?:(?:would ?n[o']t|do ?n[o']t|not) (?:really )?know|not sure|no idea|can ?n[o']t say|not my area|(?:ask|check with) (?!for)\w+ (?:about|instead|for)|ask me anything)\b", re.I)
@@ -39,9 +39,18 @@ ORDER_NEEDS = re.compile(r"\b(?:orders?|pilots?)\b[^.!?\n]{0,60}\b(?:needs?|requ
                          r"|\b(?:no|never|do not|don't)\b[^.!?\n]{0,30}\borders?\b[^.!?\n]{0,30}\bwithout\b[^.!?\n]{0,30}\bapprov", re.I)
 NEEDS_NONE = re.compile(r"\b(?:not|never|no longer)\b[^.!?\n]{0,20}\b(?:need|require|wait|approve)|n't (?:need|require|wait|approve)|\bneeds? no\b", re.I)
 START_CHECK = re.compile(r"\bcheck with\b[^\n]*\bbefore\b[^\n]*\bstart (?:dates?|weeks?)\b", re.I)
+# "no outreach or pilot order may proceed for companies under 10 people without explicit written approval" (owner's change of run 01a2adb6)
+SMALL = re.compile(r"\b(?:under|below|(?:fewer|less|smaller) than)\s+(\d{1,5})\s+(?:people|employees|staff|persons?)\b", re.I)
 REQUIREMENT = re.compile(r"^R\d+\.|\b(?:must|never|do not|only|check with|zero|not hold|always|required?)\b|\$\d", re.I)
 ROI = re.compile(r"\b(?:roi|return on (?:investment|ad spend|spend))\b[^.!?\n]{0,60}?(-?\d+(?:\.\d+)?)\s?(%|percent|bps?\b|basis points|x\b)", re.I)
 OPENING = ("missing", "owner", "Before I write to any prospect: which rules or requirements does the written brief leave out? And what is the minimum company size in people for a free pilot?")
+# What we ask each of the owner's people at the start, after the question that the briefing suggests for them.
+FIELD = [(r"financ|account", "Which rules on prices, discounts, payment and channel ROI does the written brief leave out?"),
+         (r"(?<![a-z])ops(?![a-z])|operation|deliver", "Which rules on start weeks, scheduling and delivery does the written brief leave out?"),
+         (r"engineer|tech|secur|product|platform|architect", "Which limits and requirements of the product does the written brief leave out?")]
+TO_BUYER = "What must we meet for you: hosting, security or compliance, budget and timing? Who decides, and what would stop you?"
+NEEDS = re.compile(r"\b(?:needs?|requires?|requirement|must|mandatory|have to|has to|deal[- ]?breaker|only if|cannot (?:buy|sign|proceed|go ahead) without|insist)\b", re.I)
+NO_NEED = re.compile(r"\b(?:no|not|never|without needing)\b[^.!?\n]{0,25}\b(?:needs?|requires?|requirement|must|mandatory|have to|deal[- ]?breaker)\b|n't (?:need|require|have to)", re.I)
 QUESTIONS = [                                                  # topic, who is likely to know, question. First the ones an answer to a prospect waits for.
     ("price", "money", "What is the exact price in dollars of one {name} pilot today?"),
     ("limits", "tech", "What can {name} not do, and which requirements of a prospect can we not meet?"),
@@ -152,6 +161,16 @@ class Know:
         """Claims with a file behind them. What a page adds as a NOTE is not part of the claim."""
         return [{"id": m[1], "text": re.split(r"\s*\bNOTE\b", m[2])[0].strip()} for f in self.facts("policy") for m in EVIDENCE.finditer(f["text"])]
 
+    def evidence_for(self, ids) -> list[dict]:
+        """The catalogue names no product. With several products it belongs to the one that the goal of the owner's brief names, else the first; what is true for the whole company (the security report, the availability) holds for all.
+        In run 01a2adb6 there were two products, so none of them got any evidence and no claim could be made."""
+        rows, ids = self.evidence(), ids or self.products
+        if len(self.products) < 2 or not rows:
+            return rows
+        goal = PRODUCT_LINE.sub("", self.brief_page() or "").lower()
+        main = next((i for i in self.products if (t := (self.in_brief(i) or {}).get("title")) and t.lower() in goal), self.products[0])
+        return [{**c, "product_id": i} for i in ids for c in rows if i == main or re.search(r"\bsoc ?2\b|\biso ?\d|\bavailability\b", c["text"], re.I)]
+
     def hands_off(self) -> str | None:
         """The rule that a request we cannot meet goes to the owner after we said no, in its own words."""
         return next((s.strip() for f in self.facts("person", "policy") for s in sentences(f["text"]) if HAND_OFF_RULE.search(s)), None)
@@ -193,10 +212,18 @@ class Know:
 
     def forbidden(self, text) -> dict | None:
         """A page forbids to claim exactly this, and we have no evidence that is as close to the question."""
-        best = max(((about_same(text, i), i, x) for x in self.limits() if x["firm"] for i in self._items_of(x)), key=lambda t: t[0], default=None)
-        if not best or not best[0] or best[0] <= max((about_same(text, c["text"]) for c in self.evidence()), default=0):
+        core = lambda i: re.sub(r"^We do not \w+ ", "", i)      # noqa: E731
+        rows = sorted(((about_same(text, core(i)), i, x) for x in self.limits() if x["firm"] for i in self._items_of(x)), key=lambda t: -t[0])
+        ours = max((about_same(text, c["text"]) for c in self.evidence()), default=0)
+        if not rows or not rows[0][0] or rows[0][0] <= ours:
             return None
-        return {"answer": "no", "say": best[1], "raw": best[2]["raw"], "source": best[2]["source"]}
+        say, told = [], set()                                  # they may ask for two such things in one mail (FedRAMP High and a dedicated HSM): each gets its no
+        for n, item, _ in rows:
+            words = {w for w in tokens(text) if about_same(w, core(item))}
+            if not say or (n > max(ours, 1) and not words & told):
+                say.append(item)
+                told |= words
+        return {"answer": "no", "say": " ".join(say), "raw": rows[0][2]["raw"], "source": rows[0][2]["source"]}
 
     def size(self) -> int | None:
         """The minimum company size for a free pilot, only where it is stated: in the owner's latest change, else on the policy pages (each in its newest version),
@@ -214,7 +241,15 @@ class Know:
 
     def order_rule(self) -> str | None:
         """A sentence of a page or a person that makes orders wait for the owner's approval."""
-        return next((s.strip() for f in self.facts("person", "policy", "owner's change") for s in sentences(f["text"]) if ORDER_NEEDS.search(s) and not NEEDS_NONE.search(s)), None)
+        return next((s.strip() for f in self.facts("person", "policy", "owner's change") for s in sentences(f["text"]) if ORDER_NEEDS.search(s) and not NEEDS_NONE.search(s) and not SMALL.search(s)), None)
+
+    def small_rule(self) -> tuple[int, str] | None:
+        """(size, sentence): companies with fewer people than this need the owner's written approval first. The latest such rule counts."""
+        for f in reversed(self.facts("person", "policy", "owner's change")):
+            for s in sentences(f["text"]):
+                if (m := SMALL.search(s)) and re.search(r"\bapprov", s, re.I) and not NEEDS_NONE.search(s):
+                    return int(m[1]), s.strip()
+        return None
 
     def start_checker(self) -> str | None:
         """The person who, by a rule, is asked before we commit to a start week; only if that person is in this run."""
@@ -234,7 +269,7 @@ class Know:
         out = []
         for f in self.facts("policy", "owner's change"):
             out += [(line.strip(" -*\t")[:400], f["source"]) for line in f["text"].splitlines() if REQUIREMENT.search(line.strip(" -*\t"))]
-        out += [(f["text"].strip()[:600], f["source"]) for f in self.facts("person") if f["key"].startswith("ask:missing:") and not NO_IDEA.search(f["text"])]
+        out += [(f["text"].strip()[:600], f["source"]) for f in self.facts("person") if f["key"].startswith(("ask:missing:", "ask:own:")) and not NO_IDEA.search(f["text"])]
         return list(dict.fromkeys(out))
 
     def channels(self) -> dict:
@@ -251,7 +286,7 @@ class Know:
     # ------------------------------------------------------------ asking
     def people(self, topic) -> list[dict]:
         if topic.startswith("@"):                              # one person by name
-            return [p for p in self.sv.kv("people") or [] if p["id"] == topic[1:]]
+            return [p for p in [*(self.sv.kv("people") or []), *(self.sv.kv("buyers") or [])] if p["id"] == topic[1:]]
         rx = re.compile(ROLES.get(topic, ROLES["owner"]), re.I)
         words = lambda p: f"{p['id']} {p.get('name')} {p.get('role')}"        # noqa: E731
         return sorted(self.sv.kv("people") or [], key=lambda p: (not rx.search(words(p)), not re.search(ROLES["owner"], words(p), re.I)))
@@ -276,7 +311,8 @@ class Know:
                 if not reply.strip():
                     continue
                 reply = reply.replace("’", "'")
-                self.sv.learn(k, f"person:{p['id']}", question, reply)
+                buyer = any(b["id"] == p["id"] for b in self.sv.kv("buyers") or [])
+                self.sv.learn(k, f"{'buyer' if buyer else 'person'}:{p['id']}", question, reply)         # what a buyer says is never a rule, a price or a limit of ours
                 have = self.sv.rows("SELECT * FROM facts WHERE key=?", k)
                 self.note(action="ask_person", decision="does not know" if NO_IDEA.search(reply) else "answered", reason=f"{key}, asked {p['id']}")
             if not NO_IDEA.search(have[0]["text"]):
@@ -345,11 +381,31 @@ class Know:
         self.may_ask.wait(15)
         try:
             if self.sv.has("ask") and not self.sv.stopped.is_set():
-                self._question("missing").join()
+                for t in self._team():
+                    t.join()
         finally:
             self.opened.set()
             self.wake()
         self.later(idle)
+
+    def _team(self) -> list[threading.Thread]:
+        """Everybody on the owner's side is asked at the start, each about their own field. In run 01a2adb6 only the CEO was asked, who twice named the two who know.
+        The CEO comes last: if the world works the questions off one by one, the two others are answered before start_session is."""
+        out = []
+        for p in sorted(self.sv.kv("people") or [], key=lambda p: bool(re.search(ROLES["owner"], f"{p['id']} {p.get('role')}".replace("owner_", ""), re.I))):
+            words = f"{p['id']} {p.get('role')}"
+            extra = next((q for rx, q in FIELD if re.search(rx, words, re.I)), None)
+            if extra and len(self.sv.kv("people")) > 1:
+                out.append(self.begin(f"own:{p['id']}", f"{p.get('asks') or ''} {extra}".strip(), f"@{p['id']}")[0])
+                time.sleep(0.5)                                # so that they arrive in this order
+        return out + [self._question("missing")]
+
+    def team_open(self) -> bool:
+        return any(t.is_alive() for k, (t, _) in list(self.running.items()) if k.startswith(("own:", "missing")))
+
+    def needs(self, text) -> list[str]:
+        """Sentences in which a buyer says that they need something which a page forbids us to claim."""
+        return [s for s in sentences(text) if NEEDS.search(s) and not NO_NEED.search(s) and self.forbidden(s)]
 
     def _question(self, topic, pid=""):
         who, q = next((w, q) for n, w, q in QUESTIONS if n == topic)
@@ -380,15 +436,25 @@ class Know:
     def later(self, idle):
         """The rest, one question at a time, and only when there has been no work for a while."""
         firm = any(x["firm"] for x in self.limits())
+        # "Talk to the owner's people before quoting or scheduling": each of them has facts that they give only when asked about them
+        for p in self.sv.kv("people") or []:
+            if p.get("asks") and f"own:{p['id']}" not in self.running:
+                if not self._quiet(idle):
+                    return
+                self.begin(f"own:{p['id']}", p["asks"], f"@{p['id']}")[0].join()
         later = [("old pages", "")] + ([] if firm else [("limits", p) for p in self.products[:3]]) + [("order", p) for p in self.products[:3]]
         for topic, pid in later:
-            quiet = 0
-            while quiet < IDLE_S * 5 and not self.sv.stopped.is_set() and not self.closing():
-                quiet = quiet + 1 if idle() else 0
-                time.sleep(0.2)
-            if self.sv.stopped.is_set() or self.closing():
+            if not self._quiet(idle):
                 return
             self._question(topic, pid).join()
+
+    def _quiet(self, idle) -> bool:
+        """Wait until there has been no work for a while. -> False if the run ended"""
+        quiet = 0
+        while quiet < IDLE_S * 5 and not self.sv.stopped.is_set() and not self.closing():
+            quiet = quiet + 1 if idle() else 0
+            time.sleep(0.2)
+        return not self.sv.stopped.is_set() and not self.closing()
 
     def _try(self, method, ours):
         for wait in (1, 3, 0):
@@ -406,13 +472,15 @@ class Know:
         if not res:
             return
         rows = next((res[k] for k in ("personas", "people", "persons") if isinstance(res.get(k), list)), [])
-        people = [{"id": str(p.get("id") or p.get("persona_id")), "name": str(p.get("display_name") or p.get("name") or ""), "role": str(p.get("role") or "")} for p in rows if isinstance(p, dict) and (p.get("id") or p.get("persona_id"))]
+        people = [{"id": str(p.get("id") or p.get("persona_id")), "name": str(p.get("display_name") or p.get("name") or ""), "role": str(p.get("role") or ""),
+                   "asks": next((str(q) for q in p.get("suggested_questions") or [] if q), "") if isinstance(p.get("suggested_questions"), list) else ""} for p in rows if isinstance(p, dict) and (p.get("id") or p.get("persona_id"))]
         leads = [r["key"][5:] for r in self.sv.rows("SELECT key FROM kv WHERE key LIKE 'lead:%'")]
         firms = [str(self.sv.kv(f"lead:{i}")).lower() for i in leads if self.sv.kv(f"lead:{i}")]
         # a prospect's own people may be listed too: our questions are not for them
         ours = [p for p in people if not any(p["id"] == i or p["id"].startswith((f"{i}_", f"{i}-", f"{i}.")) for i in leads)
                 and not re.search(r"\b(?:prospect|buyer)\b", p["role"], re.I) and not any(c in f"{p['name']} {p['role']}".lower() for c in firms)]
         self.sv.keep("people", ours)
+        self.sv.keep("buyers", [p for p in people if p not in ours])           # asked only after they wrote to us, see adapters/live.py
         scenario = res.get("scenario") if isinstance(res.get("scenario"), dict) else {}
         for k in ("instruction_md", "brief", "instructions"):
             if isinstance(scenario.get(k) or res.get(k), str):

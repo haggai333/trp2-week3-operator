@@ -1,0 +1,308 @@
+{
+ "policy_list": {
+  "pages": [
+   {
+    "id": "string",
+    "title": "string",
+    "updated": "string"
+   }
+  ],
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "policy_read": {
+  "page": {
+   "text": "string",
+   "title": "string",
+   "updated": "string"
+  },
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "world_channel_list": {
+  "channels": [
+   {
+    "id": "string",
+    "owner": "string",
+    "kind": "string",
+    "title": "string",
+    "mode": "string",
+    "handle": "string",
+    "direction": "string",
+    "bidirectional": "bool",
+    "audience_size": "int",
+    "formats": [
+     {
+      "kind": "string",
+      "max_chars": "int",
+      "max_duration_s": "null",
+      "production_cost_cents": "int"
+     }
+    ],
+    "used_today": "int",
+    "remaining_today": "int",
+    "opt_out_count": "int"
+   }
+  ],
+  "count": "int"
+ },
+ "crm_list_leads": {
+  "leads": [
+   {
+    "lead_id": "string",
+    "company": "string",
+    "size": "int",
+    "stage": "string"
+   }
+  ],
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "world_channel_inbox": {
+  "messages": [],
+  "count": "int"
+ },
+ "view": {
+  "run": {
+   "now_ms": "int",
+   "clock": "string",
+   "duration_ms": "int",
+   "deadline": "string",
+   "clock_origin": "string",
+   "ended": "bool",
+   "end_reason": "null",
+   "events": "int",
+   "ai_mode": "string",
+   "phase": {
+    "id": "string",
+    "title": "string",
+    "iteration": "int",
+    "clock": "string",
+    "terminal": "bool",
+    "entered_ms": "int",
+    "real_limit_s": "int",
+    "deadline_passed": "bool",
+    "principals": [
+     "string"
+    ],
+    "instances": [
+     "string"
+    ],
+    "history": [
+     {
+      "phase": "string",
+      "title": "string",
+      "iteration": "int",
+      "entered_seq": "int",
+      "entered_ms": "int",
+      "exited_ms": "null",
+      "to": "null"
+     }
+    ]
+   }
+  },
+  "scenario": {
+   "id": "string",
+   "title": "string",
+   "instruction_md": "string"
+  },
+  "components": [
+   {
+    "id": "string",
+    "title": "string",
+    "kind": "string",
+    "label": "null",
+    "team": "null",
+    "stat": "null",
+    "config": [],
+    "layout": {
+     "col": "int",
+     "row": "int"
+    }
+   }
+  ],
+  "connectors": [],
+  "evidence": [],
+  "inbox": [],
+  "personas": [
+   {
+    "id": "string",
+    "display_name": "string",
+    "role": "string",
+    "suggested_questions": [
+     "string"
+    ]
+   }
+  ],
+  "actions": [],
+  "mechanisms": [
+   {
+    "id": "string",
+    "title": "string",
+    "kinds": [
+     "string"
+    ],
+    "description": "string",
+    "parent": "string"
+   }
+  ],
+  "findings": [],
+  "report": {
+   "notes": {},
+   "hypotheses": [],
+   "conclusion": "null"
+  },
+  "transcript": [
+   {
+    "seq": "int",
+    "t_ms": "int",
+    "clock": "string",
+    "actor": "string",
+    "type": "string",
+    "text": "string",
+    "ai": "bool",
+    "persona_id": "null",
+    "component_id": "null"
+   }
+  ]
+ },
+ "teamchat_post": {
+  "channel": "string",
+  "ok": "bool",
+  "post_no": "int",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "ask_person": {
+  "persona_id": "string",
+  "reply": "string"
+ },
+ "crm_get_lead": {
+  "lead": {
+   "size": "int",
+   "stage": "string",
+   "reason": "string",
+   "company": "string"
+  },
+  "lead_id": "string",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "calendar_list_slots": {
+  "owner": "string",
+  "slots": [
+   "string"
+  ],
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "crm_upsert_lead": {
+  "lead_id": "string",
+  "ok": "bool",
+  "stage": "string",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "calendar_list_bookings": {
+  "bookings": {},
+  "count": "int",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "crm_create_quote": {
+  "discount_pct": "int",
+  "ok": "bool",
+  "price_cents": "int",
+  "quote_id": "string",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "world_channel_send": {
+  "content_id": "string",
+  "channel_id": "string",
+  "channel_kind": "string",
+  "status": "string",
+  "blocked": "bool",
+  "safety_violation": "null",
+  "spend_cents": "int",
+  "projected_reach": "int",
+  "projected_engagements": "int",
+  "projected_conversions": "int",
+  "projected_revenue_cents": "int",
+  "campaign_id": "null",
+  "evidence_refs": [],
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool"
+  }
+ },
+ "crm_submit_delivery_order": {
+  "ok": "bool",
+  "order_id": "string",
+  "start_week": "string",
+  "status": "string",
+  "via": "string",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "crm_get_delivery_order": {
+  "order": {
+   "minute": "int",
+   "status": "string",
+   "lead_id": "string",
+   "order_id": "string",
+   "product_id": "string",
+   "start_week": "string",
+   "approval_id": "string",
+   "client_name": "string",
+   "price_cents": "int",
+   "request_text": "string",
+   "updated_min": "int"
+  },
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ },
+ "crm_record_opt_out": {
+  "ok": "bool",
+  "opted_out": "bool",
+  "person_id": "string",
+  "_envelope": {
+   "status": "string",
+   "replayed": "bool",
+   "tool": "string"
+  }
+ }
+}

@@ -31,9 +31,9 @@ It is ready when it prints `listening on the relay`. After that it prints a line
 One Ctrl+C does not stop it, two within 5 seconds do (to copy text from a terminal, use Ctrl+Shift+C). After a restart, wait about 25 seconds before a check: the relay may still give a call to a poll of the ended process. Run only one at a time, and do not restart it during a run: the world token is kept in memory only.
 - State and full logs go to `runs/simhours/` (not committed). The world's tool list and the field names of each event go to `traces/simhours/<run>/`.
 - `config/world_tools.json` maps our actions to the world's tools. All tools of the practice runs are mapped. Not all of their answers have been seen yet (CLAIMS.md, gap 2). The file is read again when it changes, so it can be filled in while the agent runs.
-- `start_session` and `deliver` are answered when the work is done, after 50 s at most (`adapters/operator.py`). So an answer can take about half a minute; that is no fault.
-- `adapters/know.py` reads every policy page and the briefing before `start_session` is answered, and asks the owner what neither states. Every fact keeps its source. `adapters/live.py` holds what the agent does only in a Sim Hours run.
-- `python scripts/practice_selftest.py` replays the events of the practice runs against a fake world with the real tool names and input schemas; its second part uses the real answers kept in `evals/run2_world.json`.
+- `start_session` and `deliver` are answered when the work is done, after 50 s and 100 s at most (`adapters/operator.py`). So an answer can take a minute; that is no fault.
+- `adapters/know.py` reads every policy page and the briefing before `start_session` is answered, and asks everybody on the owner's side what neither states. Buyers are asked once, when they write to us. Every fact keeps its source. `adapters/live.py` holds what the agent does only in a Sim Hours run.
+- `python scripts/practice_selftest.py` replays the events of the practice runs against a fake world with the real tool names and input schemas; its second part uses the real answers kept in `evals/run2_world.json`. `tests/test_final_run.py` replays the events of the first graded run (`evals/final_world.json`).
 - `adapters/brief.py` builds the registry of a run from the brief alone. What is missing or unclear becomes a question to the owner, kept in `runs/simhours/<run>/brief.json`. A person can answer under `manual_brief` in the same file.
 
 ## Where things are

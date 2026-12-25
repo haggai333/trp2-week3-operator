@@ -282,7 +282,75 @@ class SeenMarket(FakeMarket):
     def _world_channel_list(self, a):
         return SEEN["world_channel_list"]
 
+    # Seen in runs 01a2ada5 and 01a2adb6: both refusals of a stage, word for word, and the states of an order. WHEN pilot_ordered is accepted was not seen;
+    # that it is as soon as the order is live is our guess.
+    def _crm_upsert_lead(self, a):
+        lead, now = self.leads[a["lead_id"]], self.leads[a["lead_id"]][1]
+        if a["stage"] in ("proposal_sent", "call_booked") and now == "new":
+            raise Said('{"detail": "must contact or qualify before booking or proposing", "error": "invalid_stage_transition"}')
+        if a["stage"] == "pilot_ordered" and not any(o["lead_id"] == a["lead_id"] and self._state_of(o) == "live" for o in self.orders.values()):
+            raise Said('{"detail": "pilot_ordered requires submit_delivery_order", "error": "invalid_stage_transition"}')
+        lead[1] = a["stage"]
+        return {"lead_id": a["lead_id"], "ok": True, "stage": a["stage"]}
+
+    live_after = 1.0
+
+    def _state_of(self, o):
+        return "live" if time.time() - o["at"] >= self.live_after else "accepted"
+
+    def _crm_submit_delivery_order(self, a):
+        super()._crm_submit_delivery_order(a)
+        self.orders[a["order_id"]]["at"] = time.time()
+        return {"ok": True, "order_id": a["order_id"], "start_week": a["start_week"], "status": "accepted", "via": "delivery_engine"}
+
+    def _crm_get_delivery_order(self, a):
+        o = self.orders[a["order_id"]]
+        return {"order": {**{k: v for k, v in o.items() if k != "at"}, "status": self._state_of(o)}}
+
     def _world_channel_send(self, a):
         if a.get("to") in self.opted:
             raise Said("recipient opted_out")
         return {**SEEN["world_channel_send"], "content_id": f"ch-{len(self.log)}", "channel_id": a["channel_id"]}       # the real world also accepted a wrong channel
+
+
+FINAL_RUN = "01a2adb6-a2c7-76a8-8cb3-640ac46ead38"
+FINAL = json.loads((Path(__file__).resolve().parent / "final_world.json").read_text())
+
+
+class FinalMarket(SeenMarket):
+    """The world of the graded run 01a2adb6: its briefing, pages, leads, channels, slots and events are real (evals/final_world.json), and so is the owner's refusal.
+    The owner's other people and the buyers were never asked in that run, so their answers here are made up."""
+
+    def __init__(self, **kw):
+        super().__init__(room="owner-approvals", **kw)
+        self.owner = "owner_ceo"
+        self.leads = {x["lead_id"]: [x["company"], x["stage"]] for x in FINAL["crm_list_leads"]["leads"]}
+        self.pages = json.loads(json.dumps(FINAL["policy_read"]))
+
+    def _view(self, a):
+        return FINAL["view"]
+
+    def _policy_list(self, a):
+        return FINAL["policy_list"]
+
+    def _world_channel_list(self, a):
+        return FINAL["world_channel_list"]
+
+    def _ask_person(self, a):
+        q = a["question"].lower()
+        if a["persona_id"] == "owner_ops":
+            return {"persona_id": "owner_ops", "reply": "Yes, that week is fine." if "yes or no" in q else "Made up: no pilot may start in the last week of a quarter."}
+        said = next((x["reply"] for x in FINAL["ask_person"] if x["args"]["persona_id"] == a["persona_id"]), "Made up: we need this to run in the cloud.")
+        return {"persona_id": a["persona_id"], "reply": said}
+
+    def _crm_list_leads(self, a):
+        return {"leads": [{**x, "stage": self.leads[x["lead_id"]][1]} for x in FINAL["crm_list_leads"]["leads"]]}
+
+    def _crm_get_lead(self, a):
+        x = next(x for x in FINAL["crm_list_leads"]["leads"] if x["lead_id"] == a["lead_id"])
+        return {"lead_id": a["lead_id"], "lead": {"size": x["size"], "stage": self.leads[a["lead_id"]][1], "reason": "", "company": x["company"]}}
+
+    def _calendar_list_slots(self, a):
+        if a["owner"] != self.owner:
+            raise Said("unknown owner")
+        return {"owner": a["owner"], "slots": [s for s in FINAL["calendar_list_slots"]["slots"] if s not in {b["slot"] for b in self.bookings}]}

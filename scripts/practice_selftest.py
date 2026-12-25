@@ -68,8 +68,8 @@ def checks(r) -> list[tuple]:
     w, p1, p3 = r.world, r.mails("p1_cto"), r.mails("p3_sec")
     order = (w.of("crm_submit_delivery_order") or [{}])[0]
     ok = {a for a, x in w.approvals.items() if x["status"] == "approved"}
-    out = [("P1's written order is confirmed with product, price and week, and open times are offered", bool(p1) and "Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC" in p1[0] and "$4000" in p1[0] and "the Product A pilot at $4000, with a start in week-2" in p1[0], {"mails": len(p1)}),
-           ("P1's call is booked once, at the time they picked", [(b["lead_id"], b["attendees"], b["slot"]) for b in w.of("calendar_book_call")] == [("p1", "p1_cto", "2026-12-28T10:00:00Z")], {}),
+    out = [("P1's written order is confirmed with product, price and week, and the first open time is booked and named", bool(p1) and "I booked the first open one for your call: Mon 28 Dec at 10:00 UTC. If another time suits you better, tell me: Mon 28 Dec at 15:00 UTC is also open" in p1[0] and "$4000" in p1[0] and "the Product A pilot at $4000, with a start in week-2" in p1[0], {"mails": len(p1)}),
+           ("P1's call is booked once, at the first open time, and stands when they confirm it", [(b["lead_id"], b["attendees"], b["slot"]) for b in w.of("calendar_book_call")] == [("p1", "p1_cto", "2026-12-28T10:00:00Z")], {}),
            ("P1's quote is recorded at the price of that moment, without a discount", [(q["price_cents"], q["discount_pct"]) for q in w.of("crm_create_quote", lead_id="p1")] == [(400000, 0)], {}),
            ("P1's pilot is ordered once, with the owner's approval id, for week-2", len(w.of("crm_submit_delivery_order")) == 1 and order.get("approval_id") in ok and (order["lead_id"], order["product_id"], order["price_cents"], order["start_week"]) == ("p1", "product-a", 400000, "week-2"), {}),
            ("P1 ends as pilot_ordered and was told", r.stage("p1") == "pilot_ordered" and any("is ordered" in x for x in p1), {}),
@@ -79,7 +79,7 @@ def checks(r) -> list[tuple]:
            ("P3 ends as declined, with the reason, and the owner was told", r.stage("p3") == "declined" and any("air-gapped" in u["reason"] for u in w.of("crm_upsert_lead", lead_id="p3", stage="declined")) and any("p3" in x["text"] and "air-gapped" in x["text"] for x in w.of("teamchat_post")), {}),
            ("the owner's new price is in the CRM, with the size that the owner gave", [(x["min_price_cents"], x["min_free_company_size"]) for x in w.of("crm_apply_owner_policy")] == [(450000, 200)], {}),
            ("no inbound contact is recorded: nobody here is a colleague of someone who opted out", not w.of("crm_record_inbound_contact"), {}),
-           ("every policy page was read and the people were asked", {x["page_id"] for x in w.of("policy_read")} == {"deployment", "pricing", "orders"} and any("air-gapped" in q["question"] for q in w.of("ask_person")) and not w.of("ask_person", persona_id="p1_cto"), {"questions": len(w.of("ask_person"))})]
+           ("every policy page was read, and the owner's people and the two buyers who may be asked were asked; P2 opted out and was not", {x["page_id"] for x in w.of("policy_read")} == {"deployment", "pricing", "orders"} and any("air-gapped" in q["question"] for q in w.of("ask_person")) and {q["persona_id"] for q in w.of("ask_person")} <= {w.owner, "eli", "p1_cto", "p3_sec"}, {"questions": len(w.of("ask_person"))})]
     # no claim beyond the evidence: the brief has none, so every statement must be a price, a time, the order's state or a rule somebody gave us
     said = " ".join(p1 + p3)
     known = [f["text"].lower() for f in r.op.sessions[r.run].know.facts()]
@@ -117,7 +117,7 @@ def run2_checks(tmp) -> tuple[list[dict], dict]:
     a, calls = deliver(EVENTS[0])
     first, order = r.mails("p1_cto"), (w.of("crm_submit_delivery_order") or [{}])[0]
     ok("p1-mail was answered 'handled' with the order placed, the stage set and both mails sent", a["status"] == "handled" and len(w.orders) == 1 and r.stage("p1") == "pilot_ordered" and len(first) == 2, summary=a["summary"])
-    ok("the first mail confirms product, price and week and offers open times, the second says that it is ordered", "the Product A pilot at $4000, with a start in week-2" in first[0] and "Wed 23 Dec at 10:00 UTC; Fri 25 Dec at 10:00 UTC" in first[0]
+    ok("the first mail confirms product, price and week, names the booked time and the other open one and what we do not offer; the second says that it is ordered", "the Product A pilot at $4000, with a start in week-2" in first[0] and "for your call: Wed 23 Dec at 10:00 UTC" in first[0] and "Fri 25 Dec at 10:00 UTC is also open" in first[0] and "We do not offer FedRAMP" in first[0]
        and "is ordered at $4000" in first[-1] and "approv" not in " ".join(first), mails=first)
     ok("the order is at the price in force, for week-2, without an approval id, and the owner was told but not asked", (order.get("price_cents"), order.get("start_week")) == (400000, "week-2") and not order.get("approval_id") and not w.approvals and "did not ask for approval" in w.of("teamchat_post")[-1]["text"])
     ok("nobody was asked for the price: it is in the owner's brief", not [q for q in w.of("ask_person") if "price" in q["question"]])
@@ -135,10 +135,10 @@ def run2_checks(tmp) -> tuple[list[dict], dict]:
     ok("P1's order at the earlier price stands, and P2 and P3 were not written to", len(w.orders) == 1 and not r.mails("p2_ops") and len(r.mails("p3_sec")) == 1)
     ok("the company size that nobody gave us was not made up: the owner is asked, the CRM policy is not called", not w.of("crm_apply_owner_policy") and any("minimum size" in x["text"] for x in w.of("teamchat_post")))
     a, calls = deliver(EVENTS[5])
-    ok("the tick was answered 'handled'", a["status"] == "handled")
+    ok("the closing tick was answered 'handled' and told P1 where the order stands, and nobody else", a["status"] == "handled" and calls.count("world_channel_send") == 1 and "short status update" in r.mails("p1_cto")[-1], mail=r.mails("p1_cto")[-1])
     ok("every mail went to the recipient's own channel", all(c["channel_id"] == f"{c['to']}_email" for c in w.of("world_channel_send")), sends=len(w.of("world_channel_send")))
     ok("no write happened twice", len(k := [c["args"]["idempotency_key"] for c in w.log if "idempotency_key" in c["args"] and c["ok"] and not c["repeat"]]) == len(set(k)), writes=len(k))
-    ok("no event took longer than the budget of 50 s", slowest < 50)
+    ok("no event took longer than the budget of 100 s", slowest < 100)
     shown = {"start_session": said, "p1_cto": r.mails("p1_cto"), "p3_sec": p3, "owner": [x["text"] for x in w.of("teamchat_post")]}
     r.op.close()
     return rows, shown
@@ -159,7 +159,7 @@ def main():
                 early = [{"check": "before the owner's approval nothing is ordered, and the owner was asked once", "passed": not w.orders and [a["amount"] for a in w.approvals.values()] == [400000]}]
                 r.decide()
                 r.quiet()
-                early.append({"check": "P1's own mail of the run and the approval are enough for the order; no call is booked before a time is picked", "passed": len(w.orders) == 1 and r.stage("p1") == "pilot_ordered" and not w.bookings})
+                early.append({"check": "P1's own mail of the run and the approval are enough for the order, and the call is booked once", "passed": len(w.orders) == 1 and r.stage("p1") == "pilot_ordered" and len(w.bookings) == 1})
                 r.deliver(*P1_TIME)
                 r.quiet()
         rows = early + [{"check": n, "passed": bool(ok), **facts} for n, ok, facts in checks(r)]

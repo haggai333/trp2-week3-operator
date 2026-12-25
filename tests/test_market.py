@@ -71,7 +71,7 @@ def test_an_order_waits_for_a_price_that_only_the_owners_change_gives(replay, tm
     w._policy_list = lambda a: {"pages": []}
     r = replay(w)
     send(r, "p1-mail")
-    assert "$" not in r.mails("p1_cto")[0] and "Open times" in r.mails("p1_cto")[0] and not w.of("teamchat_request_approval") and not w.of("crm_create_quote")
+    assert "$" not in r.mails("p1_cto")[0] and "I booked the first open one" in r.mails("p1_cto")[0] and not w.of("teamchat_request_approval") and not w.of("crm_create_quote")
     send(r, "p-owner-change")
     assert until(lambda: any("$4500" in x for x in r.mails("p1_cto")), 20) and r.quiet() and not w.approvals
     mail(r, "yes", "p1_cto", "We accept, please order it.", "2026-12-26T09:30:00Z")
@@ -150,7 +150,7 @@ def test_no_order_without_the_owners_yes(replay):
             sv.submit_order({"order_id": "o", "product_id": "product-a", "approval_id": approval})
     r.decide("rejected")
     assert until(lambda: len(r.mails("p1_cto")) == 3) and r.quiet() and not r.world.of("crm_submit_delivery_order")
-    assert "The answer is no" in r.mails("p1_cto")[2] and r.stage("p1") == "proposal_sent" and len(r.world.bookings) == 1       # the call stands
+    assert "The answer is no" in r.mails("p1_cto")[2] and r.stage("p1") == "call_booked" and len(r.world.bookings) == 1       # the call stands
 
 
 def test_an_approval_for_another_amount_is_not_a_yes(replay):
@@ -237,8 +237,10 @@ def test_what_code_reads_out_of_an_answer():
     ("Yes.", None, False), ("Monday works.", None, False), ("Tuesday at 9:00 is best for the call.", None, False), ("Not yet, we need to think about the order.", None, False),
     ("We accept the price, go ahead.", None, True), ("Is that price final?", None, False), ("Stop calling me on Monday.", None, False)])
 def test_only_a_picked_time_is_booked_and_only_a_clear_yes_is_ordered(replay, words, booked, ordered):
+    """They named a time that is not open, so times were offered. (If they name none, the first open one is booked: tests/test_final_run.py.)"""
     r = replay(FakeMarket(pilot_price=None))                   # only a page states a price, so it needs their yes
-    send(r, "p1-mail")
+    mail(r, "p1-mail", "p1_cto", "Ready to book a call on Sunday and order Product A pilot for week-2.")
+    assert "That time is not open. Open times" in r.mails("p1_cto")[0]
     assert not r.world.bookings and not r.world.approvals
     mail(r, "answer", "p1_cto", words, "2026-12-23T10:00:00Z")
     assert [b["slot"] for b in r.world.bookings] == ([booked] if booked else []) and len([a for a in r.world.approvals.values() if a["amount"]]) == int(ordered)
@@ -366,12 +368,20 @@ def test_seen_a_slot_id_is_a_day_of_the_run():
     assert day_slot("slot-7", t0) is None and day_slot("p-d1-9999", t0) is None and day_slot("p-d1-1000", None) is None
 
 
-def test_seen_p1_picks_a_time_and_that_slot_is_booked(replay):
+def test_seen_p1_picks_another_time_and_the_owner_is_asked_to_move_the_call(replay):
     r = replay(SeenMarket())
-    send(r, "p1-mail")
+    r.deliver(*EVENTS[0])
     r.deliver(*P1_PICKS)
-    assert r.quiet() and [(b["slot"], b["attendees"]) for b in r.world.of("calendar_book_call")] == [("p-d3-1000", "p1_cto")]
-    assert "booked for Fri 25 Dec at 10:00 UTC" in r.mails("p1_cto")[-1]
+    assert r.quiet() and [(b["slot"], b["attendees"]) for b in r.world.of("calendar_book_call")] == [("p-d1-1000", "p1_cto")]
+    assert any("asked the owner to move your call to Fri 25 Dec at 10:00 UTC" in x for x in r.mails("p1_cto")), r.mails("p1_cto")
+    assert any("[call change] p1" in x["text"] for x in r.world.of("teamchat_post"))
+
+
+def test_seen_p1_confirms_the_time_that_we_booked(replay):
+    r = replay(SeenMarket())
+    send(r, "p1-mail")                                         # a day later the first open time is Friday
+    r.deliver(*P1_PICKS)
+    assert r.quiet() and len(r.world.bookings) == 1 and "Thank you. Your call is booked for Fri 25 Dec at 10:00 UTC." in r.mails("p1_cto")
 
 
 def test_seen_a_mail_never_goes_to_the_channel_of_another_person(replay):
@@ -405,16 +415,16 @@ def test_seen_no_rule_about_our_own_work_becomes_something_we_tell_prospects(rep
     assert "on-prem air-gapped" in limits and not any(w in limits for w in ("idempotency", "WhatsApp", "Only quote", "NOTE", "claim"))
 
 
-def test_seen_questions_have_a_minute_and_are_at_most_two_at_a_time(replay):
+def test_seen_questions_have_a_minute_and_are_at_most_three_at_a_time(replay):
     from adapters import simhours
-    assert simhours.SLOW["ask_person"] >= 60 and simhours.MAX_QUESTIONS == 2
+    assert simhours.SLOW["ask_person"] >= 60 and simhours.MAX_QUESTIONS == 3
     r = replay(SeenMarket(slow=1, blocks=False))
     assert r.quiet()
     know = r.op.sessions["r1"].know
     t = time.time()
     for n in range(5):
         know.begin(f"extra:{n}", "Is this true?", "owner")
-    assert time.time() - t < 0.5 and until(lambda: not any(know.pending(f"extra:{n}") for n in range(5)), 10) and r.world.most == 2
+    assert time.time() - t < 0.5 and until(lambda: not any(know.pending(f"extra:{n}") for n in range(5)), 10) and r.world.most == 3
 
 
 def background(fn, *a):
@@ -428,15 +438,17 @@ SAML = ("saml", "mail.received", AT, {"lead_id": "p3", "from_person": "p3_sec", 
 
 
 def test_seen_other_work_is_done_while_questions_are_still_open(replay):
-    """Two questions hang. One reply needs one of them and waits; the other prospect's order and the opt-out do not."""
+    """Three questions hang. Each reply waits for the answer of its own buyer, and only for that; the opt-out waits for nothing."""
     r = replay(SeenMarket(slow=0, blocks=False))
     r.world.slow = 6
     r.op.sessions["r1"].know.begin("extra", "Is this true?", "owner")
     t0, (t, got) = time.time(), background(r.deliver, *SAML)
-    assert until(lambda: r.world.asking == 2, 5)
+    assert until(lambda: r.world.asking >= 2, 5)
     others = [background(r.deliver, *E["p1-mail"]), background(r.deliver, *E["p2-optout"])]
-    assert until(lambda: r.world.orders and r.world.opted, 5) and time.time() - t0 < 5.5 and r.world.asking == 2 and not r.mails("p3_sec") and not got
-    t.join(15)
+    assert until(lambda: r.world.opted, 5) and time.time() - t0 < 5.5 and not r.world.orders and not r.mails("p3_sec") and not got
+    r.world.slow = 0
+    assert until(lambda: r.world.orders, 12)
+    t.join(25)
     assert got[0]["status"] == "handled" and len(r.mails("p3_sec")) == 1       # its answer waited for the question, then for the mail
     for o, _ in others:
         o.join(15)

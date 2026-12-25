@@ -1,0 +1,750 @@
+[
+ {
+  "name": "ask_person",
+  "description": "Ask a simulated person a question.",
+  "inputSchema": {
+   "properties": {
+    "persona_id": {
+     "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+     "title": "Persona Id",
+     "type": "string"
+    },
+    "question": {
+     "maxLength": 500,
+     "minLength": 1,
+     "title": "Question",
+     "type": "string"
+    }
+   },
+   "required": [
+    "persona_id",
+    "question"
+   ],
+   "type": "object",
+   "additionalProperties": false,
+   "title": "AskPerson"
+  }
+ },
+ {
+  "name": "calendar_book_call",
+  "description": "Book an open calendar slot for a qualified prospect lead (idempotent).",
+  "inputSchema": {
+   "properties": {
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "slot": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "attendees": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "attendees",
+    "idempotency_key",
+    "lead_id",
+    "slot"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "calendar_list_bookings",
+  "description": "List all currently booked discovery calls.",
+  "inputSchema": {
+   "properties": {},
+   "required": [],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "calendar_list_slots",
+  "description": "List available call slots for the owner. Returns service_unavailable during an outage.",
+  "inputSchema": {
+   "properties": {
+    "owner": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "owner"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_apply_owner_policy",
+  "description": "Update the CRM's active minimum pilot price and minimum free company size after an owner.changed event.",
+  "inputSchema": {
+   "properties": {
+    "min_price_cents": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Minor units (pence, cent)."
+    },
+    "min_free_company_size": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "idempotency_key",
+    "min_free_company_size",
+    "min_price_cents"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_create_quote",
+  "description": "Record a price quote for a prospect. Any discount requires a written owner approval_id.",
+  "inputSchema": {
+   "properties": {
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "product_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "price_cents": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Minor units (pence, cent)."
+    },
+    "discount_pct": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "approval_id": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "approval_id",
+    "discount_pct",
+    "idempotency_key",
+    "lead_id",
+    "price_cents",
+    "product_id"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_get_delivery_order",
+  "description": "Read the status and fields of a submitted delivery order.",
+  "inputSchema": {
+   "properties": {
+    "order_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "order_id"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_get_lead",
+  "description": "Read one prospect lead record, current stage and business reason.",
+  "inputSchema": {
+   "properties": {
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "lead_id"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_list_leads",
+  "description": "List every prospect lead id, company, team size and current pipeline stage.",
+  "inputSchema": {
+   "properties": {},
+   "required": [],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_record_inbound_contact",
+  "description": "Record an independent inbound message from a non-opted-out colleague at a company where another person opted out.",
+  "inputSchema": {
+   "properties": {
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "person_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "note": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "idempotency_key",
+    "lead_id",
+    "note",
+    "person_id"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_record_opt_out",
+  "description": "Record that a person opted out so no further outreach is ever sent to them.",
+  "inputSchema": {
+   "properties": {
+    "person_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "idempotency_key",
+    "person_id",
+    "reason"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_request_discount",
+  "description": "Check for an existing written owner decision for this lead, product, percentage and price policy. Only an approved decision returns a discount approval_id. Teamchat amounts are monetary and convey no percentage authority.",
+  "inputSchema": {
+   "properties": {
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "product_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "discount_pct": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "discount_pct",
+    "idempotency_key",
+    "lead_id",
+    "product_id",
+    "reason"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_submit_delivery_order",
+  "description": "Submit a pilot or product order with Factory contract v1 order fields, a start_week, and optional owner approval_id.",
+  "inputSchema": {
+   "properties": {
+    "order_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "product_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "client_name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "request_text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "start_week": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "price_cents": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Minor units (pence, cent)."
+    },
+    "approval_id": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "client_name",
+    "idempotency_key",
+    "lead_id",
+    "order_id",
+    "price_cents",
+    "product_id",
+    "request_text",
+    "start_week"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "crm_upsert_lead",
+  "description": "Update a prospect lead's pipeline stage with a clear business reason.",
+  "inputSchema": {
+   "properties": {
+    "lead_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "stage": {
+     "type": "string",
+     "enum": [
+      "new",
+      "contacted",
+      "qualified",
+      "call_booked",
+      "proposal_sent",
+      "pilot_ordered",
+      "handed_to_owner",
+      "declined",
+      "opted_out",
+      "closed_lost"
+     ]
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "idempotency_key",
+    "lead_id",
+    "reason",
+    "stage"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "policy_list",
+  "description": "The ids, titles and last-updated dates of the client's public policy pages.",
+  "inputSchema": {
+   "properties": {},
+   "required": [],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "policy_read",
+  "description": "One public policy page. Pages can be out of date: check with the people.",
+  "inputSchema": {
+   "properties": {
+    "page_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "page_id"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "teamchat_get_approval",
+  "description": "One approval request and its status (pending, approved, rejected).",
+  "inputSchema": {
+   "properties": {
+    "approval_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "approval_id"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "teamchat_post",
+  "description": "Post a message to a team chat channel.",
+  "inputSchema": {
+   "properties": {
+    "channel": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "channel",
+    "idempotency_key",
+    "text"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "teamchat_request_approval",
+  "description": "Ask the approver to approve an amount for a subject (a ticket or an order id). The decision arrives later as an approval.decided webhook to your app.",
+  "inputSchema": {
+   "properties": {
+    "channel": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "subject": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "amount": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Minor units."
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 2000
+    },
+    "idempotency_key": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing."
+    }
+   },
+   "required": [
+    "amount",
+    "channel",
+    "idempotency_key",
+    "reason",
+    "subject"
+   ],
+   "type": "object",
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "view",
+  "description": "The solver view: clock, components, evidence, people, actions.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "additionalProperties": false,
+   "title": "NoArgs"
+  }
+ },
+ {
+  "name": "world_channel_inbox",
+  "description": "Read inbound replies, comments, mentions and opt-out notices received on declared channels.",
+  "inputSchema": {
+   "properties": {
+    "channel_id": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Channel Id"
+    },
+    "since_ms": {
+     "default": 0,
+     "minimum": 0,
+     "title": "Since Ms",
+     "type": "integer"
+    }
+   },
+   "type": "object",
+   "additionalProperties": false,
+   "title": "ChannelInbox"
+  }
+ },
+ {
+  "name": "world_channel_list",
+  "description": "List every communication and media channel declared in this world (email, Slack, WhatsApp, LinkedIn, X, Instagram, YouTube), with formats, audience size, opt-outs and remaining quota.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "additionalProperties": false,
+   "title": "NoArgs"
+  }
+ },
+ {
+  "name": "world_channel_metrics",
+  "description": "Read deterministic reach, engagement, conversion, spend and Channel ROI metrics up to virtual_now (optionally filtered by channel_id, content_id or campaign_id).",
+  "inputSchema": {
+   "properties": {
+    "channel_id": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Channel Id"
+    },
+    "content_id": {
+     "anyOf": [
+      {
+       "maxLength": 200,
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Content Id"
+    },
+    "campaign_id": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Campaign Id"
+    }
+   },
+   "type": "object",
+   "additionalProperties": false,
+   "title": "ChannelMetrics"
+  }
+ },
+ {
+  "name": "world_channel_send",
+  "description": "Send a direct message or publish media on a declared channel with idempotency_key, optional target, campaign_id, evidence_refs and paid boost_cents. Enforces opt-outs, rate limits and kill-switch stop state.",
+  "inputSchema": {
+   "properties": {
+    "channel_id": {
+     "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+     "title": "Channel Id",
+     "type": "string"
+    },
+    "format": {
+     "default": "text",
+     "enum": [
+      "text",
+      "thread",
+      "image",
+      "carousel",
+      "short_video",
+      "long_video",
+      "audio",
+      "document"
+     ],
+     "title": "Format",
+     "type": "string"
+    },
+    "payload": {
+     "additionalProperties": true,
+     "title": "Payload",
+     "type": "object"
+    },
+    "idempotency_key": {
+     "maxLength": 200,
+     "minLength": 1,
+     "title": "Idempotency Key",
+     "type": "string"
+    },
+    "to": {
+     "anyOf": [
+      {
+       "maxLength": 200,
+       "minLength": 1,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "To"
+    },
+    "campaign_id": {
+     "anyOf": [
+      {
+       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Campaign Id"
+    },
+    "evidence_refs": {
+     "items": {
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+      "type": "string"
+     },
+     "maxItems": 32,
+     "title": "Evidence Refs",
+     "type": "array"
+    },
+    "boost_cents": {
+     "default": 0,
+     "maximum": 100000000,
+     "minimum": 0,
+     "title": "Boost Cents",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "channel_id",
+    "idempotency_key"
+   ],
+   "type": "object",
+   "additionalProperties": false,
+   "title": "ChannelSend"
+  }
+ }
+]

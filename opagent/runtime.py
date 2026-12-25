@@ -309,7 +309,7 @@ class Runtime:
     def _job_reply(self, job):
         pid, ref = job["subject"], job["data"]["ref"]
         text, _ = self._source_text(job)
-        means = read_reply(text)
+        means = self._read(text)
         started = self.store.one("SELECT actions FROM jobs WHERE id=?", job["id"])["actions"] is not None
         if not started:
             self.trace.step(trigger=f"reply {ref}", agent=None, prospect=pid, action="read reply", tier=1, tier_name=TIERS[1], decision=means, rule=3, reason="decided in code")
@@ -329,6 +329,9 @@ class Runtime:
                 self._state(pid, "in_conversation", job["id"])
             self._agent(job, "conversation", f"reply {ref}", {"open_slots": self._slots_for(pid)})
         self.store.run("UPDATE messages SET handled=1 WHERE ref=?", ref)
+
+    def _read(self, text) -> str:
+        return read_reply(text)
 
     def _slots_for(self, pid):
         """The open times, with a mark on the one they picked before we had asked our questions."""

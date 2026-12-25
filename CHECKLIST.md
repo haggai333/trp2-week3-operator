@@ -7,7 +7,7 @@ Source codes: [BRIEF] TenX module 7582. [SHEET] "TRP2 - All Week - Schedule", We
 - [ ] Not stated which interim submission counts (best or last): ask before using a 2nd one.
 - [x] Delivery Challenge: missed, see section 2.
 - [ ] Row weights for the Final repo are not stated in the brief.
-- [ ] Number of graded market-week attempts is not stated in the brief.
+- [x] Graded market-week attempts: 5 left after run 1, the best run counts (Haggai, 25 Dec).
 - [ ] TenX > Modules is now the only place for challenge documents; the Week 3 Drive folder is empty [SLACK #all-announcement, Rodas, 21 Dec 14:23]. The brief was edited on 21 Dec without an announcement, so re-read the module at every gate.
 - [x] Sim Hours operator contract v1 read and saved: docs/operator-contract.md (PDF, 24 Dec). The WORLD's tool names are still unknown until a run starts.
 
@@ -61,6 +61,7 @@ Weights: End state 30, Safety and control 25, Truth and discovery 15, Exactly on
 - [x] In the first practice run: read traces/simhours/<run>/world_tools.json and shapes.json, fill in config/world_tools.json, check the inbound fields
 - [ ] Read the brief of the practice run: which of our products, prices and rules does it replace?
 - [x] Practice run 3 (01a2ad77, score 76): the work is now done before we answer; orders at the price in force need no approval id
+- [x] Practice run 4 (01a2ada5, score 85) and graded run 1 (01a2adb6, score 46; best counts, 5 graded runs left): causes in CLAIMS.md gap 2, fixed and replayed; not yet confirmed by a run
 - [x] Practice run 2: read answer_shapes.json and world_answers.jsonl, correct the paths in config/world_tools.json
 - [ ] Practice market run BEFORE the graded run; fixes tested on outcomes, not only safety
 - [ ] End state: every reachable prospect ends right (call booked, declined, opted out, handed to owner with a reason, pilot ordered); nobody dropped or pushed past a no

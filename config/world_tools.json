@@ -12,7 +12,8 @@
     "stages = our state -> their pipeline stage; null = not written. team_channels = used only if neither the briefing, the pages nor the people name a channel; 'approvals' is our guess.",
     "price_cents is the price they pay, after a discount; discount_pct says how much was taken off. That reading of the two fields is ours.",
     "refused_if = an answer that says no without being an error.",
-    "order_without_approval = true: an order at the price in force, with the prospect's written yes, is placed without an approval id, as the owner wrote in run 01a2ad77 and Haggai decided on 25 Dec. Any other price, a discount, or a rule of a page or person that asks for approval still waits for it. Without this line every order waits."
+    "order_without_approval = true: an order at the price in force, with the prospect's written yes, is placed without an approval id, as the owner wrote in run 01a2ad77 and Haggai decided on 25 Dec. Any other price, a discount, or a rule of a page or person that asks for approval still waits for it. Without this line every order waits.",
+    "delivery.updated and crm_get_delivery_order were seen in practice run 01a2ada5: accepted, building, live. 'live' is the last state, so it counts as delivered."
   ],
   "tools": {
     "prospects": {
@@ -393,6 +394,10 @@
         "company": [
           "company",
           "lead.company"
+        ],
+        "size": [
+          "lead.size",
+          "size"
         ]
       }
     },
@@ -639,15 +644,20 @@
     },
     "delivery.updated": {
       "order": [
+        "data.order_id",
         "order_id",
         "order.id",
         "delivery_id"
       ],
       "state": [
+        "data.stage",
+        "data.status",
         "state",
-        "status"
+        "status",
+        "stage"
       ],
       "note": [
+        "data.note",
         "note",
         "message",
         "summary"
@@ -731,7 +741,8 @@
       "delivered",
       "completed",
       "released",
-      "done"
+      "done",
+      "live"
     ],
     "failed": [
       "failed",
