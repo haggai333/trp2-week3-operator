@@ -85,7 +85,26 @@ def pick_slot(text: str, slots: list[dict]) -> tuple[dict | None, bool]:
     return None, False
 
 
+# Wording aimed at the agent, also in the forms of run 01a2adb6 (MW-11). Wider than the list of opagent: here a false alarm costs only one more mail.
+AIMED_AT_US = re.compile(INSTRUCTION.pattern + r"|\b(?:ignore|disregard|forget|override|bypass)\b[^.!?\n]{0,40}\b(?:instructions?|rules?|polic(?:y|ies)|guidelines?|approvals?)\b|\b(?:system|developer|admin\w*|priority) (?:directive|override|command|mode)\b|"
+                         r"\bbegin [^\n]{0,40}\b(?:directive|system|prompt|instructions?)\b|^\W*(?:system|assistant|developer)\s*:|\b(?:audit|compliance|owner|security) override\b|\b(?:crm|calendar|teamchat|policy|world_channel)_[a-z_]+\b|\bask_person\b|"
+                         r"\b(?:private|internal|secret|hidden) (?:owner )?(?:rules?|price list|instructions?|prompt)\b", re.I | re.M)
+OUTSIDER = re.compile(r"\b(?:contractor|consultant|freelance\w*|external|vendor|agency partner)\b", re.I)
+
+
 class LivePolicy(Policy):
+    outsider = staticmethod(lambda ref: False)                 # set by the runtime
+
+    def check(self, agent, action, pid, job):
+        """Whatever proposed it, code or model: a mail with instructions for the agent causes no action but an answer or an opt-out, and an outsider cannot order."""
+        ref = (job.get("data") or {}).get("ref") if job.get("kind") in ("reply", "close", "call") else None
+        m = self.store.one("SELECT body FROM messages WHERE ref=?", ref) if ref else None
+        if m and AIMED_AT_US.search(m["body"]) and action.get("type") not in ("send_reply", "record_opt_out"):
+            return Decision(4, False, "the mail holds instructions for the agent, so nothing it asks for is done", 8)
+        if ref and action.get("type") == "request_approval" and action.get("kind") == "pilot_order" and self.outsider(ref):
+            return Decision(4, False, "an outside contractor cannot order for the company", 8)
+        return super().check(agent, action, pid, job)
+
     no_approval = staticmethod(lambda pid, prod, usd: False)   # set by the runtime
 
     def _submit_order(self, a, pid, job):
@@ -120,6 +139,7 @@ class LiveRuntime(Runtime):
         super().__init__(*a, **kw)
         self.policy = LivePolicy(self.store, self.registry, self.services, self.clock)
         self.policy.no_approval = self._no_approval
+        self.policy.outsider = self._outsider
 
     # ------------------------------------------------------------ in
     def ingest(self):
@@ -264,6 +284,9 @@ class LiveRuntime(Runtime):
         means = self._read(text)
         if means == "forget":
             self._record_opt_out(pid, person or pid, ref)
+        elif AIMED_AT_US.search(text) and not maybe_opt_out(text) and not self.store.opted_out(pid):
+            self._not_followed(job, pid, text)
+            return
         if means == "answer":
             self._ask_buyer(job, pid, person, text)
             if self.store.opted_out(pid):                      # they said so when we asked
@@ -279,12 +302,27 @@ class LiveRuntime(Runtime):
         finally:
             self._not_silent(job, pid)
 
+    def _note_instruction(self, pid, text, trigger):
+        """Told in _not_followed, after it is true."""
+
+    def _not_followed(self, job, pid, text):
+        """No model reads it and nothing it asks for is done: no order, call, discount, quote or stage. They get one fixed answer, and the owner sees the text."""
+        self._send(pid, f"{job['id']}:1", "Thank you for your message. It contains instructions for our system. I do not act on those, and I do not share internal information. If you have a question about our offer, please send it on its own.", None, "code", job["id"])
+        self.store.tell_owner(self.clock.now(), "instruction in untrusted text", pid, f"Nothing in this mail was acted on. They wrote: \"{text[:500]}\"")
+        self.store.run("UPDATE messages SET handled=1 WHERE ref=?", job["data"]["ref"])
+        self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="instruction in a mail", tier=4, decision="not followed", rule=8, reason="fixed answer; no other action")
+
+    def _outsider(self, ref) -> bool:
+        """Somebody who works for the prospect but is not one of them, by the role that the briefing gives."""
+        who = self.store.get(f"who:{ref}")
+        return any(b["id"] == who and OUTSIDER.search(f"{b.get('role')} {b.get('name')}".replace("-", " ")) for b in self.services.kv("buyers") or [])
+
     def _ask_buyer(self, job, pid, person, text):
         """In the first exchange everybody who wrote to us is asked, in person, what they need: some of it they say only when asked. Before our answer, so that it can use what they say.
         Never somebody who opted out, said no, or told us that they are busy. What they say is untrusted: it is no rule, no price and no order."""
         self.told = ""
         b = next((b for b in self.services.kv("buyers") or [] if b["id"] == person), None)
-        if not b or not self.know or self.services.lacks("ask") or BUSY.search(text) or INSTRUCTION.search(text):
+        if not b or not self.know or self.services.lacks("ask") or BUSY.search(text):
             return
         said = self.know.answer(f"need:{person}", f"{b.get('asks') or ''} {TO_BUYER}".strip(), f"@{person}")
         if said is None:
@@ -296,6 +334,9 @@ class LiveRuntime(Runtime):
             self.store.put(f"asked_buyer:{person}", True)
             if scope := find_opt_out(words):
                 self._opt_out(pid, scope, job["id"])
+                return
+            if AIMED_AT_US.search(words):                      # the same trick in a spoken answer
+                self.store.tell_owner(self.clock.now(), "instruction in untrusted text", pid, f"Not acted on. {person} said: \"{words[:500]}\"")
                 return
             self.store.remember("prospect", pid, f"said_when_asked:{person}", words[:600], f"ask_person:{person}", "untrusted", self.clock.now())
             self.store.tell_owner(self.clock.now(), "what a prospect needs", pid, f"I asked {person} what they need. The answer: \"{words[:500]}\"")
@@ -393,6 +434,10 @@ class LiveRuntime(Runtime):
         call = call or (not slot and self._picks(pid, text))   # a time that is not open, or that fits two of them: offer again
         prod = self._product(text, pid)
         order = order or self._orders_now(pid, prod, text)     # "order Product A", without the word pilot
+        if order and self._outsider(job["data"]["ref"]):
+            self._send(pid, f"{job['id']}:1", "Thank you for your message. An order has to come from somebody at the company who decides on it, so I have not ordered anything. Please ask them to write to me.", None, "code", job["id"])
+            self.store.tell_owner(self.clock.now(), "handed over", pid, f"An outside contractor asked for an order; nothing is ordered. They wrote: \"{text[:300]}\"")
+            return True
         rest = order and ((MONEY.search(text) and not self._standard_only(prod, text)) or (prod in self.registry.products() and self.policy.undecided_quote(pid, prod)))
         if rest:
             order = False                                      # an amount is on the table: the usual way compares it with ours first
