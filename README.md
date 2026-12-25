@@ -50,5 +50,5 @@ One Ctrl+C does not stop it, two within 5 seconds do (to copy text from a termin
 
 ## Own parts and credits
 Written by Haggai Alehegn with Claude Code (Anthropic) as a coding assistant; see the commit trailers. No agent framework is used.
-Reused from the [Week 2 harness](https://github.com/haggai333/trp2-week2-harness): `adapters/mcpconn.py` (unchanged), `adapters/redact.py` and the relay client in `adapters/relay.py` (new handlers; its header lists the changes).
+Reused from the [Week 2 harness](https://github.com/haggai333/trp2-week2-harness): `adapters/mcpconn.py` (one change, named in its header), `adapters/redact.py` and the relay client in `adapters/relay.py` (new handlers; its header lists the changes).
 Libraries: `mcp`, `httpx`, `jsonschema`, `PyYAML`, `python-dotenv`, `pytest`. Model providers for live runs: Groq and OpenRouter. Sim Hours is 10 Academy's platform.
