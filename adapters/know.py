@@ -40,6 +40,11 @@ ORDER_NEEDS = re.compile(r"\b(?:orders?|pilots?)\b[^.!?\n]{0,60}\b(?:needs?|requ
 NEEDS_NONE = re.compile(r"\b(?:not|never|no longer)\b[^.!?\n]{0,20}\b(?:need|require|wait|approve)|n't (?:need|require|wait|approve)|\bneeds? no\b", re.I)
 START_CHECK = re.compile(r"\bcheck with\b[^\n]*\bbefore\b[^\n]*\bstart (?:dates?|weeks?)\b", re.I)
 # "no outreach or pilot order may proceed for companies under 10 people without explicit written approval" (owner's change of run 01a2adb6)
+# A rule about the week in which a pilot may start, such as "must be in week-1, week-2, or week-3".
+START_RULE = re.compile(r"\bstart(?:s|_week| weeks?| dates?)?\b[^.!?\n]*\bweeks?[- ]?\d|\bweeks?[- ]?\d[^.!?\n]*\bstart", re.I)
+WEEK_NO = re.compile(r"\bweek[- ]?(\d{1,2})\b", re.I)
+WEEK_SPAN = re.compile(r"\bweeks?[- ]?(\d{1,2})\s*(?:-|–|to|through)\s*(?:week[- ]?)?(\d{1,2})\b", re.I)
+BARRED = re.compile(r"\b(?:not|cannot|never|no|except|blackout|blocked|closed)\b|n't\b", re.I)
 SMALL = re.compile(r"\b(?:under|below|(?:fewer|less|smaller) than)\s+(\d{1,5})\s+(?:people|employees|staff|persons?)\b", re.I)
 REQUIREMENT = re.compile(r"^R\d+\.|\b(?:must|never|do not|only|check with|zero|not hold|always|required?)\b|\$\d", re.I)
 ROI = re.compile(r"\b(?:roi|return on (?:investment|ad spend|spend))\b[^.!?\n]{0,60}?(-?\d+(?:\.\d+)?)\s?(%|percent|bps?\b|basis points|x\b)", re.I)
@@ -256,6 +261,26 @@ class Know:
         rule = " ".join(m[0] for f in self.facts("person", "policy", "owner's change") for m in START_CHECK.finditer(f["text"]))
         named = [p for p in self.people("delivery") if re.search(rf"(?<![\w-]){re.escape(p['id'])}(?![\w-])", rule)]
         return named[0]["id"] if named else None
+
+    def start_weeks(self) -> tuple[set[int], set[int], str]:
+        """(weeks that a rule names as allowed, weeks that it bars, the rule). Run 01a2ae46: the ops lead answered "may it start in week-2?" with
+        the rule and no yes, and the order was held back although the rule allows that week."""
+        good, bad, why = set(), set(), ""
+        for f in self.facts("person", "policy", "owner's change"):
+            for s in sentences(f["text"]):
+                if not START_RULE.search(s) or s.rstrip().endswith("?"):
+                    continue
+                weeks = {int(x) for x in WEEK_NO.findall(s)}
+                for a, b in WEEK_SPAN.findall(s):
+                    weeks |= set(range(int(a), int(b) + 1))
+                if not weeks:
+                    continue
+                if BARRED.search(s):
+                    bad |= weeks
+                else:
+                    good |= weeks
+                why = why or f["text"].strip()[:300]
+        return good - bad, bad, why
 
     def roi_target(self) -> tuple[int, str] | None:
         """(basis points, source) if a page, the briefing or a person names a target for the channel ROI."""

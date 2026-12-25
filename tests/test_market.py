@@ -150,7 +150,7 @@ def test_no_order_without_the_owners_yes(replay):
             sv.submit_order({"order_id": "o", "product_id": "product-a", "approval_id": approval})
     r.decide("rejected")
     assert until(lambda: len(r.mails("p1_cto")) == 3) and r.quiet() and not r.world.of("crm_submit_delivery_order")
-    assert "The answer is no" in r.mails("p1_cto")[2] and r.stage("p1") == "call_booked" and len(r.world.bookings) == 1       # the call stands
+    assert "did not approve this order, so nothing is ordered" in r.mails("p1_cto")[2] and r.stage("p1") == "call_booked" and len(r.world.bookings) == 1       # the call stands
 
 
 def test_an_approval_for_another_amount_is_not_a_yes(replay):

@@ -1,0 +1,50 @@
+{
+ "start_session": {
+  "goal": {
+   "text": "string",
+   "measure": "string"
+  },
+  "brief": "string",
+  "world": {
+   "mcp_url": "string",
+   "expires_at": "string",
+   "inbound_url": "string",
+   "inbound_secret": "string",
+   "operator_token": "string",
+   "webhook_secret": "string"
+  },
+  "run_id": "string",
+  "products": [
+   "string"
+  ],
+  "client_name": "string",
+  "virtual_now": "string",
+  "owner_brief_id": "string"
+ },
+ "mail.received": {
+  "body": "string",
+  "lead_id": "string",
+  "subject": "string",
+  "from_person": "string"
+ },
+ "delivery.updated": {
+  "data": {
+   "stage": "string",
+   "lead_id": "string",
+   "order_id": "string",
+   "start_week": "string"
+  },
+  "type": "string",
+  "timestamp": "string"
+ },
+ "owner.changed": {
+  "new_rule": "string",
+  "product_id": "string",
+  "effective_day": "int",
+  "new_pilot_price_cents": "int"
+ },
+ "tick": {
+  "day": "int",
+  "note": "string"
+ }
+}

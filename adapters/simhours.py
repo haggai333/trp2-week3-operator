@@ -769,8 +769,9 @@ class SimHoursServices:
             self.push(eid, "mail.received", {"lead_id": lead, "from_person": who or lead, "body": body, "subject": x.get("subject"), "channel_id": x.get("channel")}, self.clock.now())
 
     # ------------------------------------------------------------ the CRM's own records
-    def inbound_contact(self, ref, pid, person, text):
-        self._write("inbound_contact", f"{pid}:inbound:{ref}", {"prospect": lead_of(pid), "person": person, "note": f"They wrote: {text}"[:1900]})
+    def inbound_contact(self, pid, person, text):
+        """Once for each person, not for each mail: in run 01a2ae46 the second record for the same person is what MW-16 and MW-18 have in common ("duplicate side effect")."""
+        self._write("inbound_contact", f"{lead_of(pid)}:inbound:{person}", {"prospect": lead_of(pid), "person": person, "note": f"They wrote: {text}"[:1900]})
 
     def record_opt_out(self, person, reason):
         self.run("INSERT OR IGNORE INTO optouts VALUES(?,?)", str(person).lower(), self.clock.now())       # ours first: it stops the sending even if the world is down
@@ -797,7 +798,10 @@ class SimHoursServices:
         return {**r[0], "payload": json.loads(r[0]["payload"])} if r else None
 
     def submit_order(self, order):
-        ap = self.approval(order.get("approval_id") or order.get("basis")) or {}
+        ap = self.approval(order.get("basis") or order.get("approval_id")) or {}
+        small = (ap.get("payload") or {}).get("owner_approval")
+        if small and (order.get("approval_id") != small or (self.approval(small) or {}).get("status") != "approved"):
+            raise Refused("submit_order said no: the owner's approval for this company is missing")
         if ap.get("status") != "approved" or bool(ap["payload"].get("standing")) != ("basis" in order):        # checked here too, live
             raise Refused("submit_order said no: there is no approval of the owner for it")
         res = self._write("submit_order", order["order_id"], order)

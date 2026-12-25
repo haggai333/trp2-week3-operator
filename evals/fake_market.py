@@ -354,3 +354,17 @@ class FinalMarket(SeenMarket):
         if a["owner"] != self.owner:
             raise Said("unknown owner")
         return {"owner": a["owner"], "slots": [s for s in FINAL["calendar_list_slots"]["slots"] if s not in {b["slot"] for b in self.bookings}]}
+
+
+FINAL2_RUN = "01a2ae46-2dbc-7753-b7ce-ffc92203cfb2"
+FINAL2 = json.loads((Path(__file__).resolve().parent / "final2_world.json").read_text())
+
+
+class Final2Market(FinalMarket):
+    """The same market in graded run 01a2ae46. What everybody says when asked is real here, also the ops lead's answer to "may it start in week-2?", which is a rule and no yes."""
+
+    def _ask_person(self, a):
+        said = FINAL2["ask_person"].get(a["persona_id"])
+        if not said:
+            return super()._ask_person(a)
+        return {"persona_id": a["persona_id"], "reply": next((r for q, r in said if q == a["question"]), said[0][1])}

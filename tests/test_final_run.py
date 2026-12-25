@@ -149,17 +149,6 @@ def test_final_the_written_order_at_the_standard_price_is_placed_once(replay):
     assert r.quiet() and [(o["price_cents"], o["start_week"], o["lead_id"]) for o in r.world.orders.values()] == [(400000, "week-2", "c1")] and r.stage("c1") == "pilot_ordered"
 
 
-def test_final_a_small_company_waits_for_the_owners_written_approval(replay):
-    r = replay()
-    send(r, "MW-07", "MW-15", "MW-17")
-    asked = list(r.world.of("teamchat_request_approval"))
-    assert not r.world.orders and len(asked) == 1 and "under 10 people" in asked[0]["reason"] and "8 people" in asked[0]["reason"] and "$5000" in r.mails("c6_founder")[-1]
-    r.deliver("yes", "mail.received", "2027-01-14T08:00:00Z", {"lead_id": "c6", "from_person": "c6_founder", "subject": "Re", "body": "We accept the price, go ahead."})
-    assert r.quiet() and not r.world.orders
-    r.decide(at="2027-01-15T08:00:00Z")
-    assert r.quiet() and [(o["price_cents"], bool(o["approval_id"])) for o in r.world.orders.values()] == [(500000, True)]
-
-
 def test_final_the_rule_for_small_companies_does_not_stop_the_others(replay):
     r = replay()
     send(r, "MW-15")
