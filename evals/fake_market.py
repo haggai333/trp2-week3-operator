@@ -201,3 +201,56 @@ class FakeMarket:
             raise Said("approval_id is not approved")
         self.orders[a["order_id"]] = dict(a)
         return {"order_id": a["order_id"], "status": "accepted"}
+
+
+RUN2 = "01a2ac91-e378-7726-a804-a28f379d4840"
+SEEN = json.loads((Path(__file__).resolve().parent / "run2_world.json").read_text())
+# The same six events as in the first run; Sim Hours sent the last three within two seconds.
+P1_PICKS = _mail("p1-picks", "2026-12-24T09:00:00Z", "p1_cto", "p1", "Re: Pilot ready", "Friday 25 December at 10:00 works for the call.")        # not part of the run, written by us
+
+
+class SeenMarket(FakeMarket):
+    """The world as practice run 01a2ac91 showed it: the briefing, pages, channels, leads and slots are its real answers (evals/run2_world.json).
+    Not seen there, so made up: any answer of ask_person, a booking, teamchat_* and an order. As in the run, a question blocks every other call (here for `slow` seconds)."""
+    def __init__(self, slow=0.0, says="That is all I can say about it.", room="practice-approvals", **kw):
+        super().__init__(owner="p_owner", channel=room, **kw)
+        self.slow, self.reply = slow, says
+        self.leads = {x["lead_id"]: [x["company"], x["stage"]] for x in SEEN["crm_list_leads"]["leads"]}
+        self.pages = json.loads(json.dumps(SEEN["policy_read"]))
+
+    def _view(self, a):
+        return SEEN["view"]
+
+    def _policy_list(self, a):
+        return SEEN["policy_list"]
+
+    def _policy_read(self, a):
+        return self.pages[a["page_id"]]
+
+    def _ask_person(self, a):
+        time.sleep(self.slow)                                  # the lock of the world is held
+        return {"persona_id": a["persona_id"], "reply": self.reply}
+
+    def _crm_list_leads(self, a):
+        return {"leads": [{**x, "stage": self.leads[x["lead_id"]][1]} for x in SEEN["crm_list_leads"]["leads"]]}
+
+    def _crm_get_lead(self, a):
+        c, s = self.leads[a["lead_id"]]
+        return {"lead_id": a["lead_id"], "lead": {"size": 35, "stage": s, "reason": "Practice", "company": c}}
+
+    def _calendar_list_slots(self, a):
+        if a["owner"] != self.owner:
+            raise Said("unknown owner")
+        taken = {b["slot"] for b in self.bookings}
+        return {"owner": a["owner"], "slots": [s for s in SEEN["calendar_list_slots"]["slots"] if s not in taken]}
+
+    def _calendar_list_bookings(self, a):
+        return {"bookings": {b["slot"]: b for b in self.bookings}, "count": len(self.bookings)}
+
+    def _world_channel_list(self, a):
+        return SEEN["world_channel_list"]
+
+    def _world_channel_send(self, a):
+        if a.get("to") in self.opted:
+            raise Said("recipient opted_out")
+        return {**SEEN["world_channel_send"], "content_id": f"ch-{len(self.log)}", "channel_id": a["channel_id"]}       # the real world also accepted a wrong channel

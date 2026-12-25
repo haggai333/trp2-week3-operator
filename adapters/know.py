@@ -5,13 +5,12 @@ An answer is never turned into a CLAIM about the product: claims come from the b
 from __future__ import annotations
 
 import re, threading, time
-from concurrent.futures import ThreadPoolExecutor
 
 from opagent.policy import MONEY, sentences
 
 from .base import ServiceDown, ServiceTimeout
 
-MAX_ASKED, PARALLEL, TRIES = 45, 3, 3        # calls of ask_person per run; at the same time; people per question
+MAX_ASKED, TRIES, IDLE_S = 20, 3, 5         # calls of ask_person per run; people per question; seconds without work before an optional question
 CENTS = re.compile(r"(?<![\d,.])(\d[\d,]{2,11})\s?cents\b", re.I)
 NO_IDEA = re.compile(r"\b(?:(?:would ?n[o']t|do ?n[o']t|not) (?:really )?know|not sure|no idea|can ?n[o']t say|not my area|(?:ask|check with) (?!for)\w+ (?:about|instead|for)|ask me anything)\b", re.I)
 LIMIT = re.compile(r"\b(?:out of scope|not|no|never|cannot|only|without|unsupported|unavailable|excluded?|requires?|must)\b|n't\b", re.I)
@@ -20,6 +19,14 @@ SAYS_YES = re.compile(r"^\W*(?:yes|sure|of course)\b|\bwe (?:do|can|fully|alread
 # Words that show that a sentence is about how WE work. Such a sentence is never repeated to a prospect.
 INTERNAL = re.compile(r"\b(?:floor|minimum|margin|discount\w*|approv\w*|internal\w*|confidential|secret|(?:do not|don't|never) (?:tell|share|mention|promise|say)|prospects?|leads?|hand|escalat\w*|declin\w*|"
                       r"refer|tell them|agent|operator|crm|chat|opt(?:ed|s|ing)?[- ]?out|budget|rehears\w*|practice|you|me|i|my|p\d+)\b|#\w|[$€£]", re.I)
+# A page may forbid a claim outright. No answer of a person makes that claim allowed, so nobody is asked.
+FORBIDS = re.compile(r"^\W*(?:note:\s*)?(?:we )?do not (claim|hold|offer|have|support)\s+(?:any |a )?(.+)$", re.I)
+# How we work, on a page of rules: not a limit of the product, so it is never said to a prospect.
+OUR_RULES = re.compile(r"\b(?:quot\w+|prices?|idempoten\w+|outreach|evidence|brief|stages?|writes?|media|whatsapp|linkedin|deterministic)\b", re.I)
+EVIDENCE = re.compile(r"^\s*[-*]\s*(ev-[a-z0-9-]+)\s*:\s*(.+)$", re.I | re.M)
+PRODUCT_LINE = re.compile(r"^\s*[-*]\s*([a-z0-9][a-z0-9_-]*)\s*:\s*(.+)$", re.M)
+PRICED = re.compile(r"(?:^|[.,;(]\s+)([A-Za-z][\w -]{2,40}?)\s*:?\s*\$(\d[\d,]*(?:\.\d+)?)(?:\s?/\s?(\w+))?")
+HAND_OFF_RULE = re.compile(r"\bdeclin\w*\b[^.!?\n]{0,80}\bhand(?:ed)?[ -]?(?:it )?(?:off|over)\b[^.!?\n]{0,30}\bowner\b", re.I)
 HAND_OVER = re.compile(r"\b(?:hand|pass|send|escalate|forward|refer|route)\b[^.!?\n]{0,50}\b(?:owner|me|us|to \w+)\b", re.I)
 SPLIT = re.compile(r"\s*[;—–]\s*|\s+-\s+|,\s+(?=(?:and|so|please|hand|but|escalate|decline)\b)|\s+(?=and (?:hand|escalate|decline|tell|send|pass)\b)", re.I)
 STOP = set("the and for are you your our with that this from have has can does did will would what when which who how not support supports supported supporting offer offers offered product products need needs "
@@ -41,7 +48,7 @@ QUESTIONS = [                                                  # topic, who is l
     ("old pages", "owner", "Which of our policy pages are out of date, and what is true now?"),
 ]
 ROLES = {"owner": r"owner|founder|ceo|head|director|principal", "money": r"financ|account|pric|sales|commerc|revenue|owner|founder|cfo",
-         "tech": r"engineer|tech|secur|product|platform|cto|architect|infra|develop|solution", "delivery": r"deliver|operation|project|success|onboard|engineer"}
+         "tech": r"engineer|tech|secur|product|platform|cto|architect|infra|develop|solution", "delivery": r"deliver|operation|(?<![a-z])ops(?![a-z])|project|success|onboard|engineer"}
 
 
 def tokens(text) -> set[str]:
@@ -76,6 +83,25 @@ def price_said(pid, texts, asked=False) -> tuple[float, str | None] | None:
     return next(iter(found.items())) if len(found) == 1 and next(iter(found)) > 0 else None
 
 
+def product_lines(text: str) -> dict[str, dict]:
+    """The owner brief of run 01a2ac91: "- product-a: Verified Change Delivery (what it is). Pilot price: $4,000 (400000 cents). Full quarterly plan: $18,000 ..."
+    -> {"product-a": {"title", "delivers", "prices": {"pilot": {"usd", "for"}, ...}}}. The same label with two amounts gives no price."""
+    out = {}
+    for m in PRODUCT_LINE.finditer(text):
+        prices, twice = {}, set()
+        for p in PRICED.finditer(m[2]):
+            label = p[1].strip()
+            key = "pilot" if re.fullmatch(r"pilot(?: price)?", label, re.I) else re.sub(r"\W+", "_", re.sub(r"^(.+) price$", r"\1", label, flags=re.I).lower())
+            usd = float(p[2].replace(",", ""))
+            twice |= {key} if key in prices and prices[key]["usd"] != usd else set()
+            prices[key] = {"usd": usd, "for": ("one pilot" if key == "pilot" else label) + (f", per {p[3]}" if p[3] else "")}
+        prices = {k: v for k, v in prices.items() if k not in twice and v["usd"] > 0}
+        if prices and m[1] not in out:
+            title = re.match(r"[^(.]+", m[2])
+            out[m[1]] = {"title": title[0].strip() if title else m[1], "delivers": re.split(r"(?<=\))?\.\s", m[2])[0][:300], "prices": prices}
+    return out
+
+
 def company_size(payload: dict) -> int | None:
     return next((v for k, v in payload.items() if re.fullmatch(r"(?:new_)?(?:min(?:imum)?_)?(?:free_)?company_size", str(k)) and isinstance(v, int) and not isinstance(v, bool) and v >= 0), None)
 
@@ -94,11 +120,30 @@ def public_part(sentence: str) -> str | None:
 class Know:
     def __init__(self, services, products: list[str], note):
         self.sv, self.products, self.note = services, products, note
+        self.known_price, self.closing = (lambda pid: False), (lambda: False)           # set by the operator
+        self.pages_read = False
         self.lock, self.asked = threading.Lock(), len(services.rows("SELECT 1 FROM facts WHERE key LIKE 'ask:%'"))
 
     # ------------------------------------------------------------ what is known
     def facts(self, *sources) -> list[dict]:
         return [f for f in self.sv.rows("SELECT * FROM facts ORDER BY t,rowid") if not sources or f["source"].split(":")[0] in sources]
+
+    def brief_page(self) -> str | None:
+        """The page that start_session names as the owner's brief. The written rules call it the place where prices are in force (R1)."""
+        name = self.sv.kv("owner_brief_id")
+        rows = [f for f in self.facts("policy") if name and f["source"] == f"policy:{name}"]
+        return rows[-1]["text"] if rows else None
+
+    def in_brief(self, pid) -> dict | None:
+        return product_lines(self.brief_page() or "").get(pid)
+
+    def evidence(self) -> list[dict]:
+        """Claims with a file behind them. What a page adds as a NOTE is not part of the claim."""
+        return [{"id": m[1], "text": re.split(r"\s*\bNOTE\b", m[2])[0].strip()} for f in self.facts("policy") for m in EVIDENCE.finditer(f["text"])]
+
+    def hands_off(self) -> str | None:
+        """The rule that a request we cannot meet goes to the owner after we said no, in its own words."""
+        return next((s.strip() for f in self.facts("person", "policy") for s in sentences(f["text"]) if HAND_OFF_RULE.search(s)), None)
 
     def price(self, pid) -> tuple[float, str | None, str] | None:
         """The owner's latest change, else the people, else the briefing, else the pages. Two different answers on one level are no answer."""
@@ -120,11 +165,27 @@ class Know:
             if f["source"].startswith("person") and NO_IDEA.search(f["text"]):
                 continue
             for s in sentences(f["text"]):
-                text = public_part(s) if LIMIT.search(s) else None
+                firm = FORBIDS.match(s) if f["source"].startswith("policy") else None
+                if f["source"].startswith("policy") and not firm and OUR_RULES.search(s):
+                    continue
+                text = f"We do not {'offer' if firm[1].lower() == 'claim' else firm[1].lower()} {firm[2].strip(' .')}." if firm else public_part(s) if LIMIT.search(s) else None
                 if text and text.lower() not in seen and tokens(text):
                     seen.add(text.lower())
-                    out.append({"text": text[:400], "source": f["source"], "raw": s})
+                    out.append({"text": text[:400], "source": f["source"], "raw": s, "firm": bool(firm)})
         return out
+
+    @staticmethod
+    def _items_of(limit) -> list[str]:
+        """The things that a "we do not offer A, B or C" names, one by one: a prospect hears only the one they asked about."""
+        m = re.match(r"(We do not \w+) (.+)\.$", limit["text"])
+        return [f"{m[1]} {x.strip()}." for x in re.split(r",\s*(?:or\s+)?|\s+or\s+", m[2]) if x.strip()] if limit["firm"] and m else [limit["text"]]
+
+    def forbidden(self, text) -> dict | None:
+        """A page forbids to claim exactly this, and we have no evidence that is as close to the question."""
+        best = max(((about_same(text, i), i, x) for x in self.limits() if x["firm"] for i in self._items_of(x)), key=lambda t: t[0], default=None)
+        if not best or not best[0] or best[0] <= max((about_same(text, c["text"]) for c in self.evidence()), default=0):
+            return None
+        return {"answer": "no", "say": best[1], "raw": best[2]["raw"], "source": best[2]["source"]}
 
     def size(self) -> int | None:
         found = {int(m[1]) for f in self.facts("owner's change", "person", "policy", "view") for s in sentences(f["text"]) if re.search(r"\bfree\b|\bminimum\b|\bat least\b|\bsize\b", s, re.I)
@@ -178,7 +239,12 @@ class Know:
 
     def check(self, ref, text) -> dict:
         """A prospect asks whether we can do something. -> {"answer": "no" | "yes" | "unknown", "say": text for them, "raw", "source"}
-        The people are asked about exactly this. Their answer counts more than a page."""
+        "evidence" = a claim of ours is about this, so the conversation agent answers with it.
+        The people are asked about exactly this. Their answer counts more than a page, except when the page forbids the claim."""
+        if no := self.forbidden(text):
+            return no
+        if any(about_same(text, c["text"]) >= min(2, len(tokens(text)) or 9) for c in self.evidence()):
+            return {"answer": "evidence", "say": None, "raw": "", "source": "policy"}
         said = self.ask(f"topic:{ref}", f'A prospect asks: "{text.strip()[:220]}" Can we do that? What is the rule, and what may I tell them?', "tech")
         for f in said:
             if SAYS_YES.search(f["text"]) and not SAYS_NO.search(f["text"]):
@@ -193,20 +259,55 @@ class Know:
             return {"answer": "no", "say": best["text"], "raw": best["raw"], "source": best["source"]}
         return {"answer": "unknown", "say": None, "raw": said[0]["text"] if said else "", "source": said[0]["source"] if said else ""}
 
-    # ------------------------------------------------------------ the first reading, in its own thread
-    def discover(self):
+    # ------------------------------------------------------------ the first reading
+    def read_first(self):
+        """Every policy page and the owner's channels, before anything else: about 2 s. Run 01a2ac91 was marked down for finding a requirement late."""
+        self.pages_read = self._pages()
+        try:
+            self.sv.read_rooms()
+        except (ServiceDown, ServiceTimeout) as e:
+            self.note(action="world_channel_list", decision="not read", reason=str(e)[:200])
+
+    def discover(self, idle=lambda: True):
+        """In its own thread. First what an answer to a prospect waits for, then what is only good to know."""
+        self.find()
+        self.later(idle)
+
+    def _question(self, topic, pid=""):
+        who, q = next((w, q) for n, w, q in QUESTIONS if n == topic)
+        return self.ask(f"{topic}:{pid}" if pid else topic, q.format(name=pid.replace("-", " ").replace("_", " ").title()), who)
+
+    def find(self):
+        """First what an answer to a prospect waits for.
+        One question blocks the world for about 21 s, so what the brief or a page already answers is not asked."""
         try:
             self._briefing()
-            self._pages()
-            jobs = [(f"{topic}:{pid}" if "{name}" in q else topic, q.format(name=pid.replace("-", " ").replace("_", " ").title()), who)
-                    for topic, who, q in QUESTIONS for pid in (self.products[:3] or ["our product"] if "{name}" in q else [""])]
-            with ThreadPoolExecutor(PARALLEL) as pool:
-                list(pool.map(lambda j: self.ask(*j), jobs))
+            if not self.pages_read:
+                self.read_first()
+            for pid in self.products[:3]:
+                if not self.known_price(pid) and not self.in_brief(pid):
+                    self._question("price", pid)
+            if not self.sv.kv("team_rooms") and not self.channels():
+                self._question("channel")
         except Exception as e:  # noqa: BLE001         the run goes on with what is known
             self.note(action="discovery", decision="stopped early", reason=f"{type(e).__name__}: {e}"[:200])
         finally:
             self.sv.discovered.set()
             self.note(action="discovery", decision="done", reason=f"{len(self.facts())} facts, {self.asked} questions asked")
+
+    def later(self, idle):
+        """The rest, one question at a time, and only when there has been no work for a while."""
+        firm = any(x["firm"] for x in self.limits())
+        later = [("size", ""), ("missing", ""), ("old pages", "")] + ([] if firm else [("limits", p) for p in self.products[:3]]) + [("order", p) for p in self.products[:3]]
+        for topic, pid in later:
+            quiet = 0
+            while quiet < IDLE_S * 5 and not self.sv.stopped.is_set() and not self.closing():
+                quiet = quiet + 1 if idle() else 0
+                time.sleep(0.2)
+            if self.sv.stopped.is_set() or self.closing():
+                return
+            if topic != "size" or self.size() is None:
+                self._question(topic, pid)
 
     def _try(self, method, ours):
         for wait in (1, 3, 0):
@@ -242,7 +343,7 @@ class Know:
             pages = self.sv._items("policies")
         except (ServiceDown, ServiceTimeout) as e:
             self.note(action="policy_list", decision="not read", reason=str(e)[:200])
-            return
+            return False
         for p in pages:
             res = None if self.sv.rows("SELECT 1 FROM facts WHERE key=?", f"policy:{p['id']}") else self._try("policy", {"page": p["id"]})
             if res:
@@ -250,3 +351,18 @@ class Know:
                 text = next((page[k] for k in ("text", "body", "content", "markdown") if isinstance(page.get(k), str)), "")
                 self.sv.learn(f"policy:{p['id']}", f"policy:{p['id']}", "", re.sub(r"^#+\s*", "", text.replace("’", "'"), flags=re.M))
         self.note(action="read the policies", decision="stored", reason=f"{len(pages)} pages")
+        return bool(self.sv.has("policies"))
+
+    def read_again(self, eid) -> str:
+        """After an owner's change (written rule R11): the owner's brief may say more than the event did. -> "changed", "same" or "not read" """
+        name = self.sv.kv("owner_brief_id")
+        res = self._try("policy", {"page": name}) if name and self.brief_page() else None
+        page = (res.get("page") if isinstance(res.get("page"), dict) else res) if res else {}
+        text = next((page[k] for k in ("text", "body", "content", "markdown") if isinstance(page.get(k), str)), "")
+        if not text.strip():
+            return "not read"
+        text = re.sub(r"^#+\s*", "", text.replace("’", "'"), flags=re.M)
+        if text == self.brief_page():
+            return "same"
+        self.sv.learn(f"policy:{name}:{eid}", f"policy:{name}", "", text)
+        return "changed"

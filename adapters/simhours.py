@@ -1,7 +1,7 @@
 """The Sim Hours world: our actions -> the world's MCP tools (config/world_tools.json), and deliver payloads -> our events.
 
-The tool names and input fields are the real ones (practice run 01a2ac18). Their ANSWERS were not seen in that run, except where Week 2 had the same tool,
-so several paths are tried and the first answer of every tool is kept (runs/simhours/<run>/world_answers.jsonl; its shape in traces/simhours/<run>/).
+The tool names and input fields are the real ones (practice run 01a2ac18). The answers of the CRM reads, quotes, opt-outs, slots, channels and mail were seen in run
+01a2ac91; bookings, approvals, orders, team chat and people were not, so several paths are tried and the first answer of every tool is kept (runs/simhours/<run>/world_answers.jsonl; its shape in traces/simhours/<run>/).
 An action without a mapped tool writes nothing.
 Every write has a stable key (prospect + step) and a row in `writes`, written BEFORE the call:
   done    -> the stored result is returned, the world is not called
@@ -11,7 +11,7 @@ stop() closes the gate: no write starts after it, whatever the caller checked be
 from __future__ import annotations
 
 import asyncio, json, re, sqlite3, threading, time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -22,7 +22,8 @@ from .mcpconn import MCPConn, ToolError
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "world_tools.json"
 RETRY_WAIT_S = 3
-CALL_TIMEOUT_S = 20
+CALL_TIMEOUT_S = 40
+SLOW = {"ask_person": 75}                # in run 01a2ac91 an answer took about 21 s, and the world answered nothing else until it was there
 MAX_TIMEOUTS, MAX_CALLS = 2, 8           # per key: two unknown results, or eight calls in all, then a person looks at it
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox(n INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, payload TEXT, due REAL, done INTEGER DEFAULT 0);
@@ -89,6 +90,14 @@ def in_words(v) -> str:
     return f"{d:%a} {d.day} {d:%b at %H:%M}" + (" UTC" if d.tzinfo and not d.utcoffset() else f" {d:%Z}" if d.tzinfo else "") if "T" in str(v) or " " in str(v) else str(v)
 
 
+def day_slot(v, start: float | None) -> float | None:
+    """"p-d3-1000" (run 01a2ac91) = day 3 of the run at 10:00. The day count is the one of effective_day in the owner's change: day 0 is the first day."""
+    m = re.search(r"(?:^|[-_])d(\d{1,2})[-_](\d\d)(\d\d)$", str(v))
+    if not m or start is None or int(m[2]) > 23 or int(m[3]) > 59:
+        return None
+    return start - start % 86400 + int(m[1]) * 86400 + int(m[2]) * 3600 + int(m[3]) * 60
+
+
 def put(obj: dict, path: str, value):
     *head, last = path.split(".")
     for part in head:
@@ -138,7 +147,9 @@ class WorldClient:
     """Plain blocking calls to one world MCP server, on an event loop of its own. The token lives here, in memory only."""
     def __init__(self, url: str, token: str, expires: float | None):
         self.url, self._token, self.expires = url, token, expires
-        self.conn: MCPConn | None = None
+        self.conns: dict[bool, MCPConn | None] = {False: None, True: None}      # slow questions have their own, so that a timeout of one breaks no other call
+        self.free, self.one_question = threading.Event(), threading.Lock()
+        self.free.set()                                        # not set = a question is on its way: everything else waits for its end
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="world").start()
 
@@ -151,33 +162,44 @@ class WorldClient:
     def _wait(self, coro, timeout):
         return asyncio.run_coroutine_threadsafe(asyncio.wait_for(coro, timeout), self.loop).result(timeout + 5)
 
-    def _drop(self):
-        conn, self.conn = self.conn, None
+    def _drop(self, slow=False):
+        conn, self.conns[slow] = self.conns[slow], None
         if conn:
             asyncio.run_coroutine_threadsafe(conn.close(), self.loop)
 
-    def _open(self):
+    def _open(self, slow=False):
         if self.expired():
             raise Waiting("the world token has expired")
-        if self.conn is None or self.conn.closed:
+        if self.conns[slow] is None or self.conns[slow].closed:
             try:
-                self.conn = self._wait(MCPConn(self.url, self._token, "world").open(), CALL_TIMEOUT_S)
+                self.conns[slow] = self._wait(MCPConn(self.url, self._token, "world").open(), CALL_TIMEOUT_S)
             except BaseException as e:  # noqa: BLE001         no tool was called, so nothing happened
-                self.conn = None
+                self.conns[slow] = None
                 raise Waiting(f"no connection to the world: {type(e).__name__}") from None
 
     def list_tools(self) -> list[dict]:
         self._open()
         try:
-            return self._wait(self.conn.list_tools(), CALL_TIMEOUT_S)
+            return self._wait(self.conns[False].list_tools(), CALL_TIMEOUT_S)
         except Exception as e:  # noqa: BLE001
             self._drop()
             raise ServiceDown(f"tools/list failed: {type(e).__name__}") from None
 
     def call(self, tool: str, args: dict) -> dict:
-        self._open()
+        if tool not in SLOW:
+            self.free.wait(SLOW["ask_person"] + 5)
+            return self._call(tool, args, False, CALL_TIMEOUT_S)
+        with self.one_question:                                # never two: they would only queue up in the world and block it for longer
+            self.free.clear()
+            try:
+                return self._call(tool, args, True, SLOW[tool])
+            finally:
+                self.free.set()
+
+    def _call(self, tool, args, slow, timeout) -> dict:
+        self._open(slow)
         try:
-            return self._wait(self.conn.call(tool, args, timeout=CALL_TIMEOUT_S), CALL_TIMEOUT_S + 2)
+            return self._wait(self.conns[slow].call(tool, args, timeout=timeout), timeout + 2)
         except ToolError as e:
             text = e.text()
             if "run_ended" in text:
@@ -190,11 +212,12 @@ class WorldClient:
                 raise ServiceDown(f"{tool} is unavailable") from None
             raise Refused(f"{tool} said no: {text[:300]}") from None
         except Exception:  # noqa: BLE001                      the request may have arrived
-            self._drop()
+            self._drop(slow)
             raise ServiceTimeout(tool) from None
 
     def close(self):
         self._drop()
+        self._drop(True)
 
 
 class Config:
@@ -405,7 +428,11 @@ class SimHoursServices:
         return bool(tool) and self._ready(tool) is None
 
     def _call(self, tool, args) -> dict:
-        res = self.client.call(tool, args)
+        try:
+            res = self.client.call(tool, args)
+        except Refused as e:
+            self.saw(tool, args, {"_refused": str(e)})
+            raise
         self.saw(tool, args, res)
         return res
 
@@ -487,6 +514,7 @@ class SimHoursServices:
             if row["calls"] >= MAX_CALLS:
                 raise ServiceDown(f"{method}: gave up after {row['calls']} calls")
             before = row["status"]
+            self.client.free.wait(80)                          # a question is on its way: wait outside the gate, so that stop() is not held up
             with self.gate:
                 if self.stopped.is_set():
                     raise Waiting("the run was stopped")
@@ -494,7 +522,10 @@ class SimHoursServices:
                 try:
                     return self._done(key, spec, self._accepted(tool, spec, self._call(tool, args)), "written")
                 except Refused as e:
-                    if WRONG_VALUE.search(str(e)) and not REAL_NO.search(str(e)):
+                    why = str(e).split("said no:", 1)[-1]      # without the names of the tool and the channel: "approvals" in them is not a no
+                    for v in [str(ours.get("channel") or ""), *(str(x) for alt_ in alts for x in alt_.values())]:
+                        why = why.replace(v.lower(), " ") if v else why
+                    if WRONG_VALUE.search(why) and not REAL_NO.search(why):
                         named = re.search(r"(?:one of|available|valid|known|choose)[^:]{0,30}:?\s*(.+)", str(e)) if any("channel" in x for x in alts) or "channel" in ours else None
                         alts += [{"channel": c} for c in re.findall(r"[a-z0-9][a-z0-9_-]{2,}", named[1])[:3] if c not in ("and", "the")] if named and "channel" in str(e) else []
                         if alt < min(len(alts), 6):
@@ -505,6 +536,7 @@ class SimHoursServices:
                             continue
                         if ours.get("channel") or alts:        # nothing fits yet; a person or a page may still name the right value
                             self.run("UPDATE writes SET status='new', alt=0 WHERE key=?", key)
+                            self.note(action=method, decision="no value fits", reason=str(e)[:200], key=key)
                             raise Waiting(f"no value fits for {method}: {e}") from None
                     self.run("UPDATE writes SET status='refused', result=? WHERE key=?", json.dumps({"why": str(e)}), key)
                     self.note(action=method, decision="refused by the world", reason=str(e)[:200], key=key)
@@ -560,16 +592,18 @@ class SimHoursServices:
             raise
 
     def channel(self, pid) -> str:
-        """The channel they wrote on, else the world's e-mail channel."""
-        if got := self.kv(f"channel:{pid}") or self.kv("channel"):
+        """The channel they wrote on, else their own channel, else ours. Never the channel of another person: in run 01a2ac91 the answer to P3 went to P1's address."""
+        person = self.kv(f"person:{pid}") or lead_of(pid)
+        if got := self.kv(f"channel:{pid}") or self.kv(f"channel_of:{person}"):
             return got
         rows = [x for x in self._items("channels") if isinstance(x["id"], str)]
+        rows = [x for x in rows if x.get("owner") == f"person:{person}"] or [x for x in rows if not str(x.get("owner") or "").startswith("person:")]
         words = [(x["id"], " ".join(str(v) for v in x.values() if v).lower()) for x in rows]
         got = next((i for i, w in words if re.search(r"\be-?mail", w)), None) or next((i for i, w in words if re.search(r"direct|\bdm\b|slack|whatsapp|linkedin", w)), None) \
             or (rows[0]["id"] if len(rows) == 1 else None)
         if not got:
-            raise Waiting("the world lists no channel for mail")
-        self.keep("channel", got)
+            raise Waiting(f"the world lists no channel for mail to {person}")
+        self.keep(f"channel_of:{person}", got)
         return got
 
     def mail_lookup(self, key):
@@ -624,10 +658,17 @@ class SimHoursServices:
                 return []
         out = []
         for x in rows:
-            t = parse_time(x.get("text") or x["id"]) if isinstance(x.get("text") or x["id"], str) else None
+            t = self.slot_time(x.get("text") or x["id"])
             if (t is None or t > self.clock.now()) and x.get("open") is not False and str(x.get("open")).lower() not in ("booked", "taken", "busy", "false"):
-                out.append({"id": str(x["id"]), "text": in_words(x.get("text") or x["id"]), "t": t})
+                out.append({"id": str(x["id"]), "text": self.slot_words(x.get("text") or x["id"]), "t": t})
         return out
+
+    def slot_time(self, v) -> float | None:
+        return parse_time(v) or day_slot(v, self.kv("run_start")) if isinstance(v, str) else None
+
+    def slot_words(self, v) -> str:
+        t = day_slot(v, self.kv("run_start"))
+        return in_words(datetime.fromtimestamp(t, timezone.utc).isoformat()) if t else in_words(v)
 
     def owners(self) -> list[str]:
         people = self.kv("people") or []
@@ -638,7 +679,7 @@ class SimHoursServices:
         """The call that the world already has for this lead."""
         for x in self._items("bookings"):
             if str(x.get("prospect")) == lead_of(prospect) and self._means(x.get("state"), "call_off") is None:
-                return {"id": str(x["id"]), "text": in_words(x.get("slot") or x["id"]), "ok": True}
+                return {"id": str(x["id"]), "text": self.slot_words(x.get("slot") or x["id"]), "ok": True}
         return None
 
     def book(self, key, slot, prospect):
@@ -654,7 +695,7 @@ class SimHoursServices:
             self.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,'pending','')", key, key, kind, prospect, json.dumps(payload))
             return key
         usd, what = payload.get("usd"), f"{kind.replace('_', ' ')}{' for ' + lead_of(prospect) if prospect else ''}"
-        reason = f"{what[0].upper()}{what[1:]}" + (f", {payload['product']}" if payload.get("product") else "") + (f", ${usd:g}" if usd else "") + f". {payload.get('detail') or ''}"
+        reason = f"{what[0].upper()}{what[1:]}" + (f", {payload['product']}" if payload.get("product") else "") + (f", ${usd:g}" if usd else "") + (f", start in {payload['start_week']}" if payload.get("start_week") else "") + f". {payload.get('detail') or ''}"
         channels = self.team_channels("approvals")
         res = self._write("approval_request", key, {"kind": kind, "prospect": prospect, **{k: payload.get(k) for k in ("detail", "usd", "product")}, "amount_cents": round((usd or 0) * 100),
                           "subject": str(payload.get("order_id") or what)[:200], "reason": reason[:1500], "channel": channels[0]}, [{"channel": c} for c in channels[1:]])
@@ -665,9 +706,19 @@ class SimHoursServices:
         return aid
 
     def team_channels(self, use) -> list[str]:
-        """What the owner's people or pages named, then the config."""
+        """What the owner's people or pages named, then the owner's group channel in the world's list, then the config."""
         said = self.kv("team_channels") or {}
-        return list(dict.fromkeys(x for x in [said.get(use), *said.values(), *(self.config.get().get("team_channels") or ["approvals"])] if x))
+        return list(dict.fromkeys(x for x in [said.get(use), *said.values(), *(self.kv("team_rooms") or []), *(self.config.get().get("team_channels") or ["approvals"])] if x))
+
+    def read_rooms(self):
+        """The owner's group channels, by handle and by id: which of the two teamchat_* wants has not been seen."""
+        rooms = [x for x in self._items("channels") if re.search(r"slack|teams|chat", str(x.get("kind")), re.I)]
+        rooms.sort(key=lambda x: "approv" not in str(x.get("handle")).lower())
+        self.keep("team_rooms", [v for x in rooms for v in (str(x.get("handle") or "").lstrip("#@"), x.get("handle"), x["id"]) if v])
+
+    def metrics(self) -> dict | None:
+        """Reach, spend and channel ROI as the world counts them. Only read and kept, nothing is decided from it."""
+        return self._read_tool("metrics", {})
 
     def owner_post(self, key, text):
         channels = self.team_channels("reports")

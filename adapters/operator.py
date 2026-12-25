@@ -27,6 +27,7 @@ from .simhours import Config, SimHoursServices, VirtualClock, WorldClient, parse
 NAME = "haggai-operator"
 REPO = "https://github.com/haggai333/trp2-week3-operator"
 KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated"}
+FIRST_READ_S = 15            # start_session answers after the policy pages are read, or after this long (the contract allows 60 s)
 DISCOVERY_WAIT_S = 90      # replies wait at most this long for the policies and the people; opt-outs do not wait
 STOP_WAIT_S = 10            # stop() waits this long for a write that is already on its way (the contract allows 15 s)
 _OBJ = {"type": "object"}
@@ -75,7 +76,7 @@ class Session:
         self.know: Know | None = None
         self.learned, self.new_questions = 0, False
         self.clock.set(next((float(r["value"]) for r in self.services.rows("SELECT value FROM kv WHERE key='virtual_now'")), None))
-        self.wake, self.closing, self.ready = threading.Event(), threading.Event(), threading.Event()
+        self.wake, self.closing, self.ready, self.first_read = (threading.Event() for _ in range(4))
         self.worker: threading.Thread | None = None
         self.last_error: str | None = None
         self.brief: dict | None = None
@@ -101,10 +102,10 @@ class Session:
     def _saw(self, tool, args, answer):
         """The first answers of every tool: complete in runs/ (not committed), their shape in traces/. No run has shown most of them yet."""
         n = self.seen_answers[tool] = self.seen_answers.get(tool, 0) + 1
-        if n > 40:
+        if n > 40 and "_refused" not in answer or tool == "world_channel_inbox" and not answer.get("messages") and n > 2:
             return
-        jsonl(self.dir / "world_answers.jsonl", {"tool": tool, "args": args, "answer": answer})
-        if n == 1:
+        jsonl(self.dir / "world_answers.jsonl", {"t": round(self.clock.now(), 1), "wall": round(time.time(), 1), "tool": tool, "args": args, "answer": answer})
+        if "_refused" not in answer:                           # save_shape keeps the first one of each tool
             self.op.save_shape(self.op.traces / self.dir.name / "answer_shapes.json", tool, answer)
 
     def apply_change(self, prices, rules, eid):
@@ -187,6 +188,13 @@ class Session:
         self.learned, limits, products = n, self.know.limits(), []
         found = {}
         for pid in self.know.products:
+            if pid not in self.registry.products() and (page := self.know.in_brief(pid)):      # the owner's own brief: prices, name and evidence, word for word
+                order = "pilot" if "pilot" in page["prices"] else "price" if "price" in page["prices"] else None
+                products.append({"id": pid, "name": pid.replace("-", " ").replace("_", " ").title(), "delivers": page["delivers"], "prices": page["prices"], **({"order_price": order} if order else {})})
+                self.services.keep(f"title:{pid}", page["title"])
+                found[pid] = "brief"
+                self.note(trigger="discovery", action="price", decision="applied", reason=f"{pid}: { {k: v['usd'] for k, v in page['prices'].items()} }, source: the owner's brief")
+                continue
             if pid not in self.registry.products() and (got := self.know.price(pid)):
                 products.append({"id": pid, "name": pid.replace("-", " ").replace("_", " ").title(), "prices": {got[1] or "price": {"usd": got[0], "for": "one pilot" if got[1] else pid}}})
                 found[pid] = got[2]
@@ -196,9 +204,9 @@ class Session:
         if products:
             manual = self._manual()
             mine = manual.get("products") if isinstance(manual.get("products"), list) else []
-            self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, {**manual, "products": mine + products}, self.brief)
+            self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, {**manual, "products": mine + products, "evidence": (manual.get("evidence") or []) + self.know.evidence()}, self.brief)
             self.new_questions = True
-            self._standard([p for p, src in found.items() if src.split(":")[0] in ("person", "view")], "the owner's people or briefing")
+            self._standard([p for p, src in found.items() if src.split(":")[0] in ("person", "view", "brief")], "the owner's brief, people or briefing")
         for pid in self.registry.products():
             self.registry.add_limits(pid, [x["text"] for x in limits])
         self.brief = {**self.brief, "requirements": [{"text": x["text"], "source": x["source"], "said": x["raw"]} for x in limits]}
@@ -213,12 +221,13 @@ class Session:
     def _work(self):
         w = LiveRun(self, self.op.model)
         sv, seen, next_try, next_resume, next_people = self.services, None, 0.0, 0.0, None
-        begun, next_poll = None, 0.0
+        begun, next_poll, counted = None, 0.0, 0
         if self.brief is not None:
             start = json.loads((self.dir / "start.json").read_text())
             sv.keep("run_start", parse_time(start.get("virtual_now")) or self.clock.now())
             sv.keep("owner_brief_id", start.get("owner_brief_id"))
             self.know = w.rt.know = Know(sv, brief.product_ids(start, self._manual()), self.note)
+            self.know.known_price, self.know.closing = (lambda pid: pid in self.registry.products()), self.closing.is_set
         self.ready.set()
         while not self.closing.is_set():
             if not sv.stopped.is_set() and self.can_work():     # without a token nothing could be written, so no model is paid either
@@ -226,6 +235,9 @@ class Session:
                     if sv.tools is None and time.monotonic() >= next_try:
                         next_try = time.monotonic() + 5
                         self._read_tools()
+                        if sv.tools is not None and self.know:
+                            self.know.read_first()
+                        self.first_read.set()                  # also when the world does not answer: start_session need not wait for the next try
                     ready = sv.discovered.is_set()             # read once, before learning: what is found after this point waits for the next round
                     if self.know:
                         self._learn()                          # first, so that nobody is asked for what is known by now
@@ -242,7 +254,7 @@ class Session:
                     if sv.tools is not None and next_people is None and begun is None:
                         begun = time.monotonic()
                         if self.know and any(sv.has(m) for m in ("view", "policies", "ask")):
-                            threading.Thread(target=self.know.discover, daemon=True, name="discovery").start()
+                            threading.Thread(target=self.know.discover, args=(lambda: self.status()["state"] == "idle",), daemon=True, name="discovery").start()
                         else:
                             sv.discovered.set()
                     if self.new_questions:
@@ -257,6 +269,11 @@ class Session:
                         w.rt.tick()
                     else:                                      # opt-outs take effect at once; answers wait for what we may say
                         w.rt.ingest()
+                    sent = sv.rows("SELECT COUNT(*) n FROM writes WHERE method='mail_send' AND status='done'")[0]["n"]
+                    if sent != counted and not sv.stopped.is_set() and self.status()["state"] == "idle":      # how the world counts what we sent: kept for the owner and for the next run
+                        counted = sent
+                        with contextlib.suppress(ServiceDown, ServiceTimeout):
+                            self.note(action="channel metrics", decision="read", reason=json.dumps(sv.metrics())[:900])
                     self.last_error = None
                 except Exception as e:  # noqa: BLE001         one bad tick must not end the run; status and the trace show it
                     if self.last_error != type(e).__name__:
@@ -490,6 +507,8 @@ class Operator:
             s.note(trigger="start_session", action="open the run", decision="accepted", reason="contract check: no work is done" if probe else "work is queued")
             answer = self.keep("start_session", run_id, {"accepted": True, "message": "contract check: no work is done" if probe else "accepted; the work goes on in the background"})
             s.start_worker()
+            if not probe and s.can_work() and s.first_read.wait(FIRST_READ_S) and s.know and s.know.pages_read:      # the requirements are known before the first event can arrive
+                s.note(trigger="start_session", action="read the requirements", decision="done", reason="before the answer to start_session")
             return answer
 
     def deliver(self, args, run_id=None) -> dict:

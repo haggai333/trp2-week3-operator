@@ -8,7 +8,9 @@ from adapters.live import LivePolicy
 from adapters.mcpconn import ToolError, parse_result
 from adapters.simhours import CONFIG
 from adapters.live import pick_slot
-from evals.fake_market import AIR_GAP, EVENTS, P1_TIME, P1_YES, TOOLS, FakeMarket
+from adapters.know import product_lines
+from adapters.simhours import day_slot, parse_time
+from evals.fake_market import AIR_GAP, EVENTS, P1_PICKS, P1_TIME, P1_YES, SEEN, TOOLS, FakeMarket, SeenMarket
 from scripts.practice_selftest import Replay, until
 
 E = {e[0]: e for e in EVENTS}
@@ -49,7 +51,7 @@ def test_every_tool_of_the_world_is_mapped_and_fits_its_schema():
     for name, s in cfg["tools"].items():
         sent = {str(p).split(".")[0] for p in [*s["args"].values(), *(s.get("fixed") or {})]}
         assert sent <= set(real[s["tool"]].get("properties", {})) and set(real[s["tool"]].get("required", [])) <= sent, name
-    assert set(real) - {s["tool"] for s in cfg["tools"].values()} == set(cfg["_not_mapped"]) == {"world_channel_metrics"}
+    assert set(real) - {s["tool"] for s in cfg["tools"].values()} == set(cfg["_not_mapped"]) == set()
 
 
 def test_faults_other_answer_forms_and_a_decision_that_sends_no_event(replay):
@@ -290,9 +292,9 @@ def test_facts_that_arrive_during_a_round_are_learned_before_a_mail_is_answered(
         if self.ended and not late:
             late.append(1)
             self.services.discovered.set()
-    real = Know.discover
+    real = Know.find
 
-    def discover(self):
+    def find(self):
         flag = self.sv.discovered
         self.sv.discovered = type("Quiet", (), {"set": lambda s: None, "is_set": lambda s: False})()
         real(self)
@@ -300,7 +302,7 @@ def test_facts_that_arrive_during_a_round_are_learned_before_a_mail_is_answered(
         Session.ended = True
     monkeypatch.setattr(Session, "ended", False, raising=False)
     monkeypatch.setattr(Session, "_learn", end_after)
-    monkeypatch.setattr(Know, "discover", discover)
+    monkeypatch.setattr(Know, "find", find)
     r = replay()
     r.deliver(*E["p1-mail"])
     assert until(lambda: r.mails("p1_cto")) and "$4000" in r.mails("p1_cto")[0]
@@ -347,3 +349,99 @@ def test_an_order_with_a_question_that_nobody_can_answer_is_not_forgotten(replay
     mail(r, "b", "p1_cto", "Go ahead without it, please order the Product A pilot.", "2026-12-23T10:00:00Z")
     r.decide()
     assert until(lambda: len(r.world.orders) == 1) and r.quiet()
+
+
+# ---------------------------------------------------------------- run 01a2ac91: its real answers (evals/run2_world.json)
+BRIEF = SEEN["policy_read"]["owner-brief"]["page"]["text"]
+
+
+def test_seen_the_prices_of_the_owners_brief_are_read():
+    got = product_lines(BRIEF)
+    assert {p: {n: x["usd"] for n, x in v["prices"].items()} for p, v in got.items()} == {"product-a": {"pilot": 4000, "full_quarterly_plan": 18000}, "product-b": {"price": 600, "pilot_add_on": 400}}
+    assert product_lines("- product-a: X. Pilot price: $4,000. Pilot price: $5,000.") == {} and product_lines("- ev-ci-gate: Automated lint.") == {}
+
+
+def test_seen_a_slot_id_is_a_day_of_the_run():
+    t0 = parse_time("2026-12-22T09:00:00Z")
+    assert day_slot("p-d1-1000", t0) == parse_time("2026-12-23T10:00:00Z") and day_slot("p-d3-1530", t0) == parse_time("2026-12-25T15:30:00Z")
+    assert day_slot("slot-7", t0) is None and day_slot("p-d1-9999", t0) is None and day_slot("p-d1-1000", None) is None
+
+
+def test_seen_p1_picks_a_time_and_that_slot_is_booked(replay):
+    r = replay(SeenMarket())
+    send(r, "p1-mail")
+    r.deliver(*P1_PICKS)
+    assert r.quiet() and [(b["slot"], b["attendees"]) for b in r.world.of("calendar_book_call")] == [("p-d3-1000", "p1_cto")]
+    assert "booked for Fri 25 Dec at 10:00 UTC" in r.mails("p1_cto")[-1]
+
+
+def test_seen_a_mail_never_goes_to_the_channel_of_another_person(replay):
+    r = replay(SeenMarket())
+    send(r, "p3-airgap")
+    send(r, "p1-mail")
+    mail(r, "x", "p3_ciso", "Do you support air-gapped on-prem?", "2026-12-26T09:00:00Z")        # has no channel of their own: ours is used
+    assert {(c["to"], c["channel_id"]) for c in r.world.of("world_channel_send")} == {("p3_sec", "p3_sec_email"), ("p1_cto", "p1_cto_email"), ("p3_ciso", "practice_email")}
+
+
+@pytest.mark.parametrize("words,says", [("Do you have FedRAMP?", "FedRAMP"), ("Can we get a dedicated HSM?", "dedicated HSM"), ("Are you HIPAA compliant?", "HIPAA BAA")])
+def test_seen_a_forbidden_claim_is_declined_at_once_and_handed_over(replay, words, says):
+    r = replay(SeenMarket())
+    mail(r, "a", "p3_sec", words)
+    m = r.mails("p3_sec")
+    assert len(m) == 1 and says in m[0] and m[0].count(",") < 4 and r.stage("p3") == "handed_to_owner" and not any(words in q["question"] for q in r.world.of("ask_person"))
+
+
+def test_seen_what_we_have_evidence_for_is_not_declined(replay):
+    r = replay(SeenMarket())
+    mail(r, "a", "p3_sec", "Do you have a SOC 2 Type I report?")
+    assert r.quiet() and r.stage("p3") not in ("handed_to_owner", "declined") and not any("cannot offer" in x for x in r.mails("p3_sec"))
+    claims = r.op.sessions["r1"].registry.products()["product-a"]["claims"]
+    assert any(c["evidence"] == ["ev-soc2-type1"] for c in claims) and not any("NOTE" in c["text"] for c in claims)
+
+
+def test_seen_no_rule_about_our_own_work_becomes_something_we_tell_prospects(replay):
+    r = replay(SeenMarket())
+    assert r.quiet()
+    limits = " ".join(x["text"] for x in r.op.sessions["r1"].registry.products()["product-a"]["limits"])
+    assert "on-prem air-gapped" in limits and not any(w in limits for w in ("idempotency", "WhatsApp", "Only quote", "NOTE", "claim"))
+
+
+def test_seen_a_slow_question_blocks_nothing_and_never_two_at_once(replay, monkeypatch):
+    monkeypatch.setattr("adapters.know.IDLE_S", 0.1)
+    monkeypatch.setattr("adapters.simhours.CALL_TIMEOUT_S", 1)         # shorter than one question
+    r = replay(SeenMarket(slow=2))
+    assert until(lambda: any(c["tool"] == "ask_person" for c in r.world.log))
+    r.deliver(*E["p1-mail"])
+    assert until(lambda: r.mails("p1_cto"), 15) and "$4000" in r.mails("p1_cto")[0]
+    trace = (r.op.sessions["r1"].dir / "trace.jsonl").read_text()
+    assert "ServiceTimeout" not in trace and "result unknown" not in trace and "no answer" not in trace
+
+
+def test_seen_stop_is_not_held_up_by_a_question(replay, monkeypatch):
+    monkeypatch.setattr("adapters.know.IDLE_S", 0.1)
+    r = replay(SeenMarket(slow=6))
+    assert until(lambda: any(c["tool"] == "ask_person" for c in r.world.log))
+    r.deliver(*E["p2-optout"])
+    time.sleep(0.3)
+    t = time.time()
+    r.op.call("stop", {"stop_id": "s", "reason": "x"}, "r1")
+    assert time.time() - t < 3
+    n = len([c for c in r.world.log if "idempotency_key" in c["args"]])
+    time.sleep(6)
+    assert len([c for c in r.world.log if "idempotency_key" in c["args"]]) == n
+
+
+@pytest.mark.parametrize("room", ["practice-approvals", "#practice-approvals", "p_owner_slack", "approvals"])
+def test_seen_the_team_channel_is_found_by_trying_and_refusals_are_kept(replay, room):
+    r = replay(SeenMarket(room=room))
+    send(r, "p1-mail")
+    assert len(r.world.approvals) == 1 and ("_refused" in (r.op.sessions["r1"].dir / "world_answers.jsonl").read_text()) == (room != "practice-approvals")
+
+
+def test_seen_a_brief_that_says_another_price_than_the_change_is_put_to_the_owner(replay):
+    r = replay(SeenMarket())
+    assert r.quiet()
+    r.world.pages["owner-brief"] = {"page": {"text": BRIEF.replace("$4,000 (400000 cents)", "$4,200 (420000 cents)")}}
+    send(r, "p-owner-change")
+    assert until(lambda: any("Your brief now says $4200" in x["text"] for x in r.world.of("teamchat_post")))
+    assert r.op.sessions["r1"].registry.products()["product-a"]["prices"]["pilot"]["usd"] == 4500

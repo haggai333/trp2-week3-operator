@@ -4,7 +4,8 @@ Three kinds of reply are answered in code, because they can mean one thing only 
 - they ask for a call or a pilot: offer open times and the price, and ask. A call is booked when they pick a time (or say "any time").
   A pilot is ordered only with BOTH their own clear yes AND the owner's approval. Their yes is an answer to our written price, or a plain written
   request to order a product by its name while its standard price holds (then our reply confirms product, price and week);
-- they ask whether we can do something: ask the owner's people, then say no honestly, with the rule, or hand it to the owner;
+- they ask whether we can do something: if a page forbids to claim it, say no at once; else ask the owner's people. After a no the lead is declined, or handed to
+  the owner with the reason if a written rule says so (R3 of run 01a2ac91);
 - they opt out: record it in the world too, and never write again.
 Everything else goes to the conversation agent, as in the sandbox."""
 from __future__ import annotations
@@ -239,7 +240,7 @@ class LiveRuntime(Runtime):
         clear = not NOT_YET.search(text) and not WITHDRAWS.search(text)
         order = clear and any(not s.rstrip().endswith("?") and (WANTS_ORDER.search(s) or self._yes_in(pid, s)) for s in said)
         asks = [s for s in sentences(text) if s.rstrip().endswith("?")]
-        can = [s for s in asks if CAN_YOU.search(s) and not OTHER_TOPIC.search(s)]
+        can = [s for s in asks if (CAN_YOU.search(s) and not OTHER_TOPIC.search(s)) or (self.know and self.know.forbidden(s))]
         offered, booked = self.store.get(f"offered:{pid}"), self.store.get(f"call:{pid}")
         wants = [s for s in said if WANTS_CALL.search(s)]
         call = not booked and bool(wants)
@@ -314,17 +315,21 @@ class LiveRuntime(Runtime):
     def _can_we(self, job, pid, asks, wants_more) -> bool:
         got = self.know.check(job["data"]["ref"], asks) if self.know else {"answer": "unknown", "say": None, "raw": "", "source": ""}
         self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="can we do this?", tier=1, decision=got["answer"], rule=7, reason=f"source: {got['source'] or 'nobody knows'}")
+        if got["answer"] == "evidence":
+            return False                                       # we have a claim about it: the conversation agent answers with the claim's own words
         self._in_talk(job, pid)
         if got["answer"] == "no":
-            body = "Thank you for asking. No, we cannot offer that. " + (f"The rule we work by: {got['say']} " if got["say"] else "")
+            body = "Thank you for asking. No, we cannot offer that. " + (f"{'' if got['say'].startswith('We do not') else 'The rule we work by: '}{got['say']} " if got["say"] else "")
+            rule = self.know.hands_off() if self.know else None
             if wants_more:
                 self._send(pid, f"{job['id']}:no", body + "Would you still like to go ahead without it?", None, "code", job["id"])
                 self.store.tell_owner(self.clock.now(), "handed over", pid, f"They asked: \"{asks[:300]}\". I said no ({got['source']}) and asked if they want to go ahead without it")
                 return True
-            self._send(pid, f"{job['id']}:no", body + "I do not want to promise something that we cannot deliver, so I am closing this request and have told the owner about it. If your needs change, write to us.", None, "code", job["id"])
+            self._send(pid, f"{job['id']}:no", body + "I do not want to promise something that we cannot deliver, so I " + ("have to decline this requirement. I am passing it to the owner with the reason." if rule else
+                       "am closing this request and have told the owner about it.") + " If your needs change, write to us.", None, "code", job["id"])
             goal = str(self.registry.owner()["goal"].get("text") or "")
-            hand = HAND_OVER.search(got["raw"]) and not (re.search(r"\bdeclin", goal, re.I) and about_same(goal, asks))
-            why = f"They need something we do not offer: \"{asks[:300]}\". Rule: {got['raw'][:400]} (source: {got['source']})"
+            hand = rule or (HAND_OVER.search(got["raw"]) and not (re.search(r"\bdeclin", goal, re.I) and about_same(goal, asks)))
+            why = ("I declined this requirement and hand the lead to you. " if hand else "") + f"They need something we do not offer: \"{asks[:300]}\". Rule: {got['raw'][:400]} (source: {got['source']})"
             self._state(pid, "handed_to_owner" if hand else "declined", job["id"], why)
             self.store.tell_owner(self.clock.now(), "handed over" if hand else "declined", pid, why)
             return True
@@ -338,7 +343,7 @@ class LiveRuntime(Runtime):
 
     # --- they want a call or an order
     def _named(self, text) -> list[str]:
-        names = lambda i: {i, i.replace("-", " ").replace("_", " "), (self.registry.products().get(i) or {}).get("name") or i}        # noqa: E731
+        names = lambda i: {i, i.replace("-", " ").replace("_", " "), (self.registry.products().get(i) or {}).get("name") or i, self.services.kv(f"title:{i}") or i}        # noqa: E731
         return [i for i in self._ids() if any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text, re.I) for n in names(i))]
 
     def _ids(self) -> list[str]:
@@ -380,7 +385,7 @@ class LiveRuntime(Runtime):
             self._ask_for_direct(agent, job, prod, text)
 
     def _confirmed(self, prod, text):
-        return (f"I confirm what you asked for: the {self.registry.products()[prod]['name']} pilot at {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. The owner approves every order, so I am asking for that approval "
+        return (f"I confirm what you asked for: the {self.registry.products()[prod]['name']} pilot at {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. The owner approves every order, with its price and its start, so I am asking for that approval "
                 "now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.")
 
     def _ask_for_direct(self, agent, job, prod, text):
@@ -576,6 +581,14 @@ class LiveRuntime(Runtime):
     def _job_policy(self, job):
         """An owner's change also goes into the CRM. It needs both numbers; a number that nobody gave us is asked for and never made up."""
         eid, new = job["id"].removeprefix("policy:"), self.services.kv(job["data"]["key"])
+        if self.know and not self.store.get(f"read_again:{eid}"):
+            got = self.know.read_again(eid)
+            self.store.put(f"read_again:{eid}", got)
+            self.trace.step(trigger=job["id"], agent=None, action="read the owner's brief again", decision=got, reason="an owner's change arrived")
+            for pid, entry in self.registry.products().items() if got == "changed" else ():
+                page, name = (self.know.in_brief(pid) or {}).get("prices", {}), entry["delivery"]["order_price"]
+                if name in page and page[name]["usd"] != entry["prices"][name]["usd"]:
+                    self.store.tell_owner(self.clock.now(), "owner change", None, f"Your brief now says ${page[name]['usd']:g} for {pid} ({name}), your last change said ${entry['prices'][name]['usd']:g}. I use your change. Is that right?")
         cents, size = new.get("min_price_cents") or self.services.kv("policy_cents"), new.get("min_free_company_size")
         size = size if size is not None else self.services.kv("policy_size")
         if size is None and self.know:

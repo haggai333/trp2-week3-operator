@@ -1,6 +1,6 @@
 {
   "_about": [
-    "Maps our actions to the Sim Hours world tools. Tool names and input fields come from the real tools/list of practice run 01a2ac18 (25 Dec). The ANSWERS of view, policy_*, ask_person and teamchat_request_approval were seen in Week 2; paths into all other answers are candidates until traces/simhours/<run>/answer_shapes.json shows them.",
+    "Maps our actions to the Sim Hours world tools. Tool names and input fields come from the real tools/list of practice run 01a2ac18 (25 Dec). The ANSWERS of view, policy_*, ask_person and teamchat_request_approval were seen in Week 2; the answers of crm_list_leads, crm_get_lead, crm_upsert_lead, crm_create_quote, crm_record_opt_out, calendar_list_slots, world_channel_list and world_channel_send in practice run 01a2ac91. Paths into the others are candidates.",
     "A null tool means NO WRITE: the action waits and the owner is asked through the approvals queue, if that tool is mapped.",
     "This file is read again whenever it changes, so it can be filled in during a run without restarting the worker.",
     "tool = exact name from traces/simhours/<run>/world_tools.json. args = our field -> their field (dotted for nested; null = not sent).",
@@ -309,6 +309,12 @@
           "name",
           "title",
           "label"
+        ],
+        "owner": [
+          "owner"
+        ],
+        "handle": [
+          "handle"
         ]
       }
     },
@@ -566,6 +572,10 @@
     "view": {
       "tool": "view",
       "args": {}
+    },
+    "metrics": {
+      "tool": "world_channel_metrics",
+      "args": {}
     }
   },
   "inbound": {
@@ -735,9 +745,7 @@
   },
   "manual_changes": {},
   "manual_brief": {},
-  "_not_mapped": {
-    "world_channel_metrics": "Reach and ROI of published media. The agent publishes none, so it has no use for it."
-  },
+  "_not_mapped": {},
   "stages": {
     "researched": null,
     "in_conversation": "contacted",

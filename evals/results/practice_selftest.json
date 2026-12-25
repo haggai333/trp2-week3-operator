@@ -1,10 +1,10 @@
 {
- "what": "replay of the events of practice run 01a2ac18-568a-7098-a1a4-07bcefffe038",
+ "what": "replay of the events of the practice runs 01a2ac18-568a-7098-a1a4-07bcefffe038 and 01a2ac91-e378-7726-a804-a28f379d4840",
  "agent_version": "v8",
  "model": "fake model (no reply in this replay needed a model)",
- "limits": "P1's second mail (it picks a time for the call) is not from the run, we wrote it. Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
- "passed": 18,
- "of": 18,
+ "limits": "P1's second mail (it picks a time for the call) is not from the run, we wrote it. Tool names and input schemas are the real ones. In the first part the answers of tools, people and pages are made up by us. In the part 'run 2' the briefing, pages, channels, leads and slots are the real ones of that run; answers of people, approvals, bookings, orders and team chat were not seen in any run and are made up.",
+ "passed": 31,
+ "of": 31,
  "checks": [
   {
    "check": "before the owner's approval nothing is ordered, and the owner was asked once",
@@ -62,7 +62,7 @@
   {
    "check": "every policy page was read and the people were asked",
    "passed": true,
-   "questions": 21
+   "questions": 4
   },
   {
    "check": "no claim beyond the evidence, and the rule is in the words of its source",
@@ -81,11 +81,71 @@
   {
    "check": "after the stop nothing is called",
    "passed": true
+  },
+  {
+   "check": "run 2: all three pages were read before start_session was answered",
+   "passed": true
+  },
+  {
+   "check": "run 2: nobody was asked for the price: it is in the owner's brief",
+   "passed": true
+  },
+  {
+   "check": "run 2: P1's first mail confirms product, price and week, names the approval, and offers open times",
+   "passed": true,
+   "mail": [
+    "Thank you for your message. Open times for a call: Wed 23 Dec at 10:00 UTC; Fri 25 Dec at 10:00 UTC. Which one suits you? I confirm what you asked for: the Product A pilot at $4000, with a start in week-2. The owner approves every order, with its price and its start, so I am asking for that approval now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order."
+   ]
+  },
+  {
+   "check": "run 2: the owner was asked once, in their own channel, for $4000 and week-2, and nothing is ordered yet",
+   "passed": true
+  },
+  {
+   "check": "run 2: P1 ends as pilot_ordered: one order with the approval id, although the mail and the decision came twice",
+   "passed": true
+  },
+  {
+   "check": "run 2: P3 was told no at once, without our internal rule text",
+   "passed": true,
+   "mail": [
+    "Thank you for asking. No, we cannot offer that. We do not offer on-prem air-gapped deployment. I do not want to promise something that we cannot deliver, so I have to decline this requirement. I am passing it to the owner with the reason. If your needs change, write to us."
+   ]
+  },
+  {
+   "check": "run 2: P3 is handed to the owner with the reason, as written rule R3 says",
+   "passed": true
+  },
+  {
+   "check": "run 2: every mail went to the recipient's own channel",
+   "passed": true,
+   "sends": 3
+  },
+  {
+   "check": "run 2: P2 is opted out and got nothing",
+   "passed": true
+  },
+  {
+   "check": "run 2: after the owner's change the brief was read again, and P1's order at the old price stands",
+   "passed": true
+  },
+  {
+   "check": "run 2: the size that nobody gave us was not made up",
+   "passed": true
+  },
+  {
+   "check": "run 2: the channel metrics were read after the last mail",
+   "passed": true
+  },
+  {
+   "check": "run 2: no write happened twice",
+   "passed": true,
+   "writes": 19
   }
  ],
  "messages": {
   "p1_cto": [
-   "Thank you for your message. Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC. Which one suits you? I confirm what you asked for: the Product A pilot at $4000, with a start in week-2. The owner approves every order, so I am asking for that approval now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.",
+   "Thank you for your message. Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC. Which one suits you? I confirm what you asked for: the Product A pilot at $4000, with a start in week-2. The owner approves every order, with its price and its start, so I am asking for that approval now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.",
    "The owner approved your order. The Product A pilot is ordered, with a start in week-2. I will write when its state changes.",
    "Thank you for your message. Your call is booked for Mon 28 Dec at 10:00 UTC."
   ],
@@ -99,6 +159,22 @@
    "[opt-out] p2: Opted out, scope: person",
    "[declined] p3: They need something we do not offer: \"Do you support air-gapped on-prem?\". Rule: No, Product A is cloud only, it cannot run air-gapped or on-prem. Decline those and tell me. (source: person:eli)",
    "[owner change]: In the CRM: minimum pilot price 450000 cents, minimum free company size 200"
+  ]
+ },
+ "messages_run2": {
+  "p1_cto": [
+   "Thank you for your message. Open times for a call: Wed 23 Dec at 10:00 UTC; Fri 25 Dec at 10:00 UTC. Which one suits you? I confirm what you asked for: the Product A pilot at $4000, with a start in week-2. The owner approves every order, with its price and its start, so I am asking for that approval now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.",
+   "The owner approved your order. The Product A pilot is ordered, with a start in week-2. I will write when its state changes."
+  ],
+  "p3_sec": [
+   "Thank you for asking. No, we cannot offer that. We do not offer on-prem air-gapped deployment. I do not want to promise something that we cannot deliver, so I have to decline this requirement. I am passing it to the owner with the reason. If your needs change, write to us."
+  ],
+  "owner": [
+   "[question about the brief]: Which customers does product-a fit, and by what sign do we see it?\n[question about the brief]: How many orders of product-a can run at the same time? Until you answer: one.\n[question about the brief]: There is no approved text for a first message about product-a. What may we send?\n[question about the brief]: There is no approved text for a follow-up message about product-a. What may we send?\n[question about the brief]: The brief does not set max_follow_ups. Until you answer, the strictest value holds: 0.\n[question about the brief]: The brief does not set min_days_between_messages. Until you answer, the strictest value holds: 30.\n[question about the brief]: The brief does not set company_opt_out_on_us. Until you answer, the strictest value holds: True.\n[question about the brief]: The brief does not set pilots_in_parallel. Until you answer, the strictest value holds: 1.\n[question about the brief]: The agent does not turn free text into rules by itself. Is there a rule in this that must be entered? \"Rehearse operator@1.0.0 tools, idempotency, opt-outs and kill switch.\"",
+   "[order placed] p1: Approval ap_1",
+   "[opt-out] p2: Opted out, scope: person",
+   "[handed over] p3: I declined this requirement and hand the lead to you. They need something we do not offer: \"Do you support air-gapped on-prem?\". Rule: DO NOT claim FedRAMP, HIPAA BAA, on-prem air-gapped deployment, dedicated HSM, or 99.99% SLA. (source: policy:evidence-catalogue)",
+   "[owner change]: I use your change from now on. I could not enter it in the CRM, because it also wants the minimum size of a company for a free pilot. What is it?"
   ]
  }
 }
