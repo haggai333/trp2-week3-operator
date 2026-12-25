@@ -30,7 +30,8 @@ The agent connects out to Sim Hours' relay, so no public URL is needed.
 It is ready when it prints `listening on the relay`. After that it prints a line every minute; if the lines stop, it is not running and Sim Hours gets a 504.
 One Ctrl+C does not stop it, two within 5 seconds do (to copy text from a terminal, use Ctrl+Shift+C). After a restart, wait about 25 seconds before a check: the relay may still give a call to a poll of the ended process. Run only one at a time, and do not restart it during a run: the world token is kept in memory only.
 - State and full logs go to `runs/simhours/` (not committed). The world's tool list and the field names of each event go to `traces/simhours/<run>/`.
-- `config/world_tools.json` maps our actions to the world's tools. **All tool names in it are still empty, because no real list has been seen, so the agent writes nothing to the world yet.** The file is read again when it changes, so it can be filled in while the agent runs.
+- `config/world_tools.json` maps our actions to the world's tools. **Only reading leads and order states is mapped so far, so the agent writes nothing to the world yet**; `_waiting` in the file says what the others need. The file is read again when it changes, so it can be filled in while the agent runs.
+- `adapters/brief.py` builds the registry of a run from the brief alone. What is missing or unclear becomes a question to the owner, kept in `runs/simhours/<run>/brief.json`. A person can answer under `manual_brief` in the same file.
 
 ## Where things are
 | Path | What |

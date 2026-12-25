@@ -197,7 +197,7 @@ class Runtime:
             self.ingest()
             self._report_old_quotes()
             day, now = day_of(self.clock.now()), self.clock.now()
-            if now % DAY >= self.plan_hour * HOUR and self.store.get("planned_day") != day:
+            if now % DAY >= self.plan_hour * HOUR and self.store.get("planned_day") != day and self.registry.products():      # nothing to sell yet: no plan
                 found = self.candidates()
                 if found:
                     self.store.add_job(f"plan:{day}", "plan", None, now, {"candidates": found})
@@ -321,6 +321,8 @@ class Runtime:
         elif means == "no":
             self._state(pid, "declined", job["id"], "said no")
         elif means == "answer":
+            if not self.registry.products():
+                raise Retry("waiting: the owner has not confirmed any product yet")
             # their own words ask for an answer, so an open question to the owner about contact is settled
             self.store.run("UPDATE approvals SET status='superseded' WHERE prospect=? AND kind='resume_contact' AND status='pending' AND t<?", pid, self.clock.now())
             if self.store.prospect(pid)["state"] in ("contacted", "no_reply", "declined", "handed_to_owner"):

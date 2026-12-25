@@ -17,6 +17,7 @@ from opagent.registry import ROOT, Registry
 from opagent.store import Store
 from opagent.trace import Trace
 
+from . import brief
 from .base import ServiceDown, ServiceTimeout
 from .redact import add_secret, jsonl, redact, shape
 from .simhours import Config, SimHoursServices, VirtualClock, WorldClient, parse_time
@@ -56,8 +57,8 @@ class Session:
         self.op, self.run_id, self.probe = op, run_id, probe
         self.dir = op.folder / re.sub(r"[^A-Za-z0-9_.-]", "_", run_id)[:80]
         self.dir.mkdir(parents=True, exist_ok=True)
-        if not (self.dir / "registries").exists():
-            shutil.copytree(ROOT / "registries", self.dir / "registries")
+        if not (self.dir / "registries").exists():             # how our agents work is ours; what is sold, and by whose rules, comes from the brief
+            shutil.copytree(ROOT / "registries" / "agents", self.dir / "registries" / "agents")
         self.registry = Registry(self.dir / "registries")      # its own reader: the worker has another one
         self.clock = VirtualClock()
         self.trace = Trace(self.dir / "trace.jsonl", self.clock, "sim", VERSION)
@@ -67,6 +68,13 @@ class Session:
         self.wake, self.closing, self.ready = threading.Event(), threading.Event(), threading.Event()
         self.worker: threading.Thread | None = None
         self.last_error: str | None = None
+        self.brief: dict | None = None
+        self.new_brief, self.manual_seen = False, None
+        if not probe and (self.dir / "start.json").exists():   # a restart
+            if (self.dir / "brief.json").exists():
+                self.brief = json.loads((self.dir / "brief.json").read_text())
+            else:
+                self.load_brief(json.loads((self.dir / "start.json").read_text()))      # a run from before the loader: drop our own registry
         if self._db("SELECT value FROM control WHERE key='kill'", lambda r: r and json.loads(r[0][0]).get("on")):
             self.services.stopped.set()
 
@@ -80,9 +88,64 @@ class Session:
             self.services.run("INSERT INTO kv VALUES('virtual_now',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", str(self.clock.now()))
         return t
 
+    def day_start(self, day) -> float:
+        """effective_day counts from the first day of the run: day 4 of a run that began on 22 Dec at 09:00 is 26 Dec at 09:00."""
+        if not isinstance(day, int) or isinstance(day, bool):
+            return 0
+        t0 = parse_time(json.loads((self.dir / "start.json").read_text()).get("virtual_now"))
+        return 0 if t0 is None else t0 + day * 86400
+
     def apply_change(self, prices, rules, eid):
+        for pid in [p for p in prices if self.brief is not None and p not in self.registry.products() and f"{p}: price" in self.brief["questions"]]:      # the owner names a price that the brief left open
+            answer = {"products": [{"id": pid, "prices": {n or "price": {"usd": usd} for n, usd in prices[pid].items()}}]}
+            args = json.loads((self.dir / "start.json").read_text())
+            report = brief.fill(args, self.registry, answer, self.brief)
+            if pid not in self.registry.products():
+                raise ValueError(f"unknown product {pid}")
+            self.brief = report
+            brief.save(self.dir / "brief.json", report)
+            prices = {p: v for p, v in prices.items() if p != pid}
+            self.note(trigger=f"event:{eid}", action="owner.changed", decision="applied", reason=f"{pid} now has a price from the owner")
         self.registry.change(prices, rules)
         self.note(trigger=f"event:{eid}", action="owner.changed", decision="applied", reason="in the registry of this run", change={"prices": prices, "rules": rules})
+
+    # ------------------------------------------------------------ the brief: this run's offer, prices, rules and evidence
+    def _manual(self) -> dict:
+        got = self.op.config.get().get("manual_brief")
+        got = got.get(self.run_id) if isinstance(got, dict) else None
+        return got if isinstance(got, dict) else {}
+
+    def load_brief(self, args):
+        self.manual_seen = self._manual()
+        self.brief, self.new_brief = brief.load(args, self.registry, self.manual_seen), True
+        brief.save(self.dir / "brief.json", self.brief)
+        self.note(trigger="brief", action="load the brief", decision="applied", reason=f"{len(self.brief['products'])} products, {len(self.brief['facts'])} facts, "
+                  f"{len(self.brief['questions'])} questions to the owner", products=self.brief["products"], questions=sorted(self.brief["questions"]))
+
+    def _brief_step(self, w):
+        """In the worker: take in answers that a person entered, and put what is open to the owner."""
+        if self.brief is None:
+            return
+        if self.new_brief:                                     # an answer that was written with another offer is written again
+            w.store.run("UPDATE jobs SET actions=NULL WHERE status!='done' AND next=0")
+            self.new_brief = False
+        manual = self._manual()
+        if manual and manual != self.manual_seen:
+            self.manual_seen = manual
+            try:
+                self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, manual, self.brief)
+                brief.save(self.dir / "brief.json", self.brief)
+                self.note(trigger="brief", action="answers entered by a person", decision="applied", reason=f"{len(self.brief['questions'])} questions left", products=self.brief["products"])
+            except ValueError as e:
+                self.note(trigger="brief", action="answers entered by a person", decision="not usable", reason=str(e)[:200])
+        for field, question in self.brief["questions"].items():
+            if not w.store.get(f"asked:{field}"):
+                w.store.put(f"asked:{field}", True)
+                w.store.tell_owner(self.clock.now(), "question about the brief", None, question)
+            try:
+                self.services.approval_request(f"brief:{field}", "question", None, {"detail": question[:500]})
+            except (ServiceDown, ServiceTimeout):
+                pass                                           # stays in the owner's log; tried again with the next change or minute
 
     # ------------------------------------------------------------ the worker: the only thread that runs the agent
     def start_worker(self):
@@ -103,7 +166,10 @@ class Session:
                     if (sig := sv.signature()) != seen or time.monotonic() >= next_resume:
                         if sig != seen and sv.tools is not None:
                             next_people = 0.0
+                        self._brief_step(w)
                         w.store.run("UPDATE jobs SET status='pending', attempts=0 WHERE status='held' AND why LIKE 'waiting:%'")
+                        if sig != seen:                        # a mapping, a token or an answer came: work that failed before need not wait any longer
+                            w.store.run("UPDATE jobs SET due=? WHERE status='pending' AND attempts>0 AND due>?", self.clock.now(), self.clock.now())
                         seen, next_resume = sig, time.monotonic() + 60
                     if next_people is not None and time.monotonic() >= next_people:
                         next_people = None if self._load_prospects(w) else time.monotonic() + 5
@@ -324,6 +390,7 @@ class Operator:
             self.log_shape(run_id, "start_session", args)
             s.set_time(args.get("virtual_now"))
             if not probe:
+                s.load_brief(args)
                 s.services.client = WorldClient(url, token, expires)
             s.note(trigger="start_session", action="open the run", decision="accepted", reason="contract check: no work is done" if probe else "work is queued")
             answer = self.keep("start_session", run_id, {"accepted": True, "message": "contract check: no work is done" if probe else "accepted; the work goes on in the background"})
@@ -359,7 +426,7 @@ class Operator:
             return ("deferred", "the run is stopped") if s.services.stopped.is_set() else ("accepted", "time moved on; due work is queued")
         due = t if t is not None else s.clock.now()
         if kind == "owner.changed":
-            due = max(due, parse_time(s.services.fields(kind, payload).get("effective")) or 0)
+            due = max(due, parse_time(s.services.fields(kind, payload).get("effective")) or 0, s.day_start(payload.get("effective_day")))
         s.services.push(eid, kind, payload, due)               # on disk before we answer
         ev = next((e for e in s.services.waiting(kind) if e["id"] == eid), None)
         try:

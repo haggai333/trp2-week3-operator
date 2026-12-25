@@ -7,7 +7,7 @@ from adapters.mcpconn import MCPConn
 from adapters.operator import Operator
 from adapters.simhours import CONFIG, Config
 from adapters.webhooks import BadSignature, sign, verify
-from evals.fake_simhours import FakeWorld, mapping
+from evals.fake_simhours import FakeWorld, fake_brief, mapping
 from opagent.models import FakeModel
 
 DAY1, DAY2 = "2026-03-02T08:00:00Z", "2026-03-03T08:00:00Z"
@@ -23,6 +23,7 @@ def until(fn, seconds=10):
 class Rig:
     def __init__(self, tmp, **without):
         self.tmp, self.cfg, self.world = tmp, tmp / "map.json", FakeWorld()
+        self.brief = fake_brief()
         self.map(mapping(**without))
         self.op = self.new()
 
@@ -33,7 +34,7 @@ class Rig:
         self.cfg.write_text(json.dumps(data))
 
     def start(self, run="r1", **world):
-        return self.op.call("start_session", {"run_id": run, "world": {**self.world.block(), **world}, "virtual_now": DAY1}, run)
+        return self.op.call("start_session", {"run_id": run, "brief": self.brief, "world": {**self.world.block(), **world}, "virtual_now": DAY1}, run)
 
     def event(self, eid, kind, payload, at=DAY1, run="r1"):
         return self.op.call("deliver", {"event_id": eid, "kind": kind, "virtual_now": at, "payload": payload}, run)

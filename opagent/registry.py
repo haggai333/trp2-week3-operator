@@ -77,12 +77,35 @@ class Registry:
             entry["rules"].update(rules)
             todo.append(("owner", self.base / "owner.yaml", entry))
         for kind, _, entry in todo:
-            for e in self._validators[kind].iter_errors(entry):
-                raise ValueError(e.message)
-        for _, path, entry in todo:                            # replaced in one step: a reader never sees half a file
-            tmp = path.with_suffix(".new")
-            tmp.write_text(yaml.safe_dump(entry, sort_keys=False, allow_unicode=True))
-            os.replace(tmp, path)
+            self.check(kind, entry)
+        for _, path, entry in todo:
+            self._put(path, entry)
+
+    def check(self, kind: str, entry: dict):
+        """Raises ValueError with the first problem."""
+        for e in self._validators[kind].iter_errors(entry):
+            raise ValueError(e.message)
+        if kind == "product" and entry["delivery"]["order_price"] not in entry["prices"]:
+            raise ValueError("delivery.order_price names no price")
+
+    @staticmethod
+    def _put(path: Path, entry: dict):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".new")                         # replaced in one step: a reader never sees half a file
+        tmp.write_text(yaml.safe_dump(entry, sort_keys=False, allow_unicode=True))
+        os.replace(tmp, path)
+
+    def add_product(self, entry: dict):
+        self.check("product", entry)
+        self._put(self.base / "products" / f"{entry['id']}.yaml", entry)
+
+    def replace(self, owner: dict, products: dict[str, dict]):
+        """The owner's side of a Sim Hours run: this owner and these products, and no others."""
+        for old in (self.base / "products").glob("*.yaml"):
+            old.unlink()
+        self._put(self.base / "owner.yaml", owner)
+        for entry in products.values():
+            self.add_product(entry)
 
     def _all(self, kind: str, folder: str) -> dict[str, dict]:
         found = (self._read(kind, p) for p in sorted((self.base / folder).glob("*.yaml")))

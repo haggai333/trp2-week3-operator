@@ -8,7 +8,7 @@ Every write has a stable key (prospect + step) and a row in `writes`, written BE
 stop() closes the gate: no write starts after it, whatever the caller checked before."""
 from __future__ import annotations
 
-import asyncio, json, sqlite3, threading, time
+import asyncio, json, re, sqlite3, threading, time
 from datetime import datetime
 from pathlib import Path
 
@@ -67,6 +67,16 @@ def parse_time(v) -> float | None:
         return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def cents_change(payload: dict) -> dict:
+    """The form seen in run 01a2ac18: {"product_id": "product-a", "new_pilot_price_cents": 450000}. -> {product: {price name: dollars}}"""
+    pid, out = payload.get("product_id"), {}
+    for k, v in payload.items():
+        m = re.fullmatch(r"new_(?:(\w+)_)?price_cents", k)
+        if m and m[1] not in ("min", "minimum", "max", "maximum", "floor", "list", "old") and isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            out[m[1]] = v / 100
+    return {pid: out} if isinstance(pid, str) and out else {}
 
 
 class VirtualClock:
@@ -221,7 +231,7 @@ class SimHoursServices:
             aid = str(f["approval"])
             self.run("UPDATE approvals SET status=?, why=? WHERE id=? OR key=?", status, str(f.get("why") or ""), aid, aid)
             mine = self.rows("SELECT id,key FROM approvals WHERE id=? OR key=?", aid, aid)
-            if mine and mine[0]["key"].startswith("missing-tool:"):
+            if mine and mine[0]["key"].startswith(("missing-tool:", "brief:")):
                 return {"id": ev["id"], "kind": "noted"}
             return {"id": ev["id"], "kind": "approval_decided", "approval": mine[0]["id"] if mine else aid}
         if kind == "delivery.updated":
@@ -248,6 +258,7 @@ class SimHoursServices:
         by_hand = self.config.get().get("manual_changes", {}).get(ev["id"])
         f = by_hand if isinstance(by_hand, dict) else self.fields("owner.changed", ev["payload"])
         prices, rules = f.get("prices") or {}, f.get("rules") or {}
+        prices = prices or cents_change(ev["payload"])
         if not prices and f.get("product") is not None and f.get("usd") is not None:
             prices = {str(f["product"]): {f.get("price_name"): f["usd"]}}
         if not (prices or rules) and by_hand is None:

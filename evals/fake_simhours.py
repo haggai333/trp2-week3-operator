@@ -7,8 +7,18 @@ import copy, json, queue, secrets, threading, time
 
 from adapters.mcp_http import McpHttp
 from adapters.simhours import CONFIG
+from opagent.registry import Registry
 
 ANY = {"type": "object"}
+
+
+def fake_brief() -> dict:
+    """A complete, structured brief. The form is made up by us; it carries the data of our support-desk entry."""
+    p = Registry().products()["support-desk"]
+    return {"products": [{"product_id": p["id"], "name": p["name"], "description": p["delivers"], "fit": p["fit"], "capacity": p["capacity"], "order_price": "pilot",
+                          "prices": p["prices"], "evidence": [{"id": c["id"], "text": c["text"]} for c in p["claims"]], "limits": [x["text"] for x in p["limits"]],
+                          "templates": {k: t["body"] for k, t in p["templates"].items()}}],
+            "rules": {"max_follow_ups": 2, "min_days_between_messages": 4, "company_opt_out_on_us": True, "pilots_in_parallel": 1}}
 
 
 def need(*names):

@@ -1,38 +1,364 @@
 {
   "_about": [
-    "Maps our actions to the Sim Hours world tools. NOT CONFIRMED: no real tools/list has been seen, so every tool name is null.",
+    "Maps our actions to the Sim Hours world tools. The tool names come from the real tools/list of practice run 01a2ac18 (25 Dec). Paths in answers are candidates until an answer is seen.",
     "A null tool means NO WRITE: the action waits and the owner is asked through the approvals queue, if that tool is mapped.",
     "This file is read again whenever it changes, so it can be filled in during a run without restarting the worker.",
     "tool = exact name from traces/simhours/<run>/world_tools.json. args = our field -> their field (dotted for nested; null = not sent).",
     "fixed = constant arguments. result = our field -> path in their answer. key = our idempotency key: map it if their tool takes one.",
     "lookup = a read tool that shows whether a write already happened (found = path in its answer that is set only when it did).",
     "Without a mapped key or lookup, a write whose result is unknown is never sent again; a person has to check it.",
-    "inbound = where to find our fields in a deliver payload: the first path that exists is used. These paths are candidates, also not confirmed."
+    "inbound = where to find our fields in a deliver payload: the first path that exists is used. These paths are candidates, also not confirmed.",
+    "manual_brief = {run_id: {\"products\": [...], \"rules\": {...}}}: a person's answers to open questions about the brief (adapters/brief.py). It fills gaps only; a later change of a known price goes into manual_changes."
   ],
   "tools": {
-    "prospects": {"tool": null, "args": {}, "result": {"items": null}, "item": {"id": null, "company": null, "name": null, "role": null, "page": null, "address": null}},
-    "slots": {"tool": null, "args": {}, "result": {"items": null}, "item": {"id": null, "text": null}},
-    "mail_send": {"tool": null, "args": {"key": null, "to": null, "body": null}, "fixed": {}, "result": {"id": null}, "lookup": {"tool": null, "args": {"key": null}, "found": null}},
-    "pipeline_update": {"tool": null, "args": {"key": null, "prospect": null, "state": null, "note": null}, "fixed": {}, "result": {}, "lookup": {"tool": null, "args": {"key": null}, "found": null}},
-    "book": {"tool": null, "args": {"key": null, "slot": null, "prospect": null}, "fixed": {}, "result": {"id": null, "ok": null}, "lookup": {"tool": null, "args": {"key": null}, "found": null}},
-    "approval_request": {"tool": null, "args": {"key": null, "kind": null, "prospect": null, "detail": null, "usd": null, "product": null}, "fixed": {}, "result": {"id": null}, "lookup": {"tool": null, "args": {"key": null}, "found": null}},
-    "submit_order": {"tool": null, "args": {"key": null, "order_id": null, "kind": null, "product_id": null, "client_name": null, "request_text": null, "approval_id": null}, "fixed": {}, "result": {"id": null, "accepted": null}, "lookup": {"tool": null, "args": {"key": null}, "found": null}},
-    "owner_task": {"tool": null, "args": {"key": null, "request_text": null, "approval_id": null}, "fixed": {}, "result": {"id": null}, "lookup": {"tool": null, "args": {"key": null}, "found": null}},
-    "order_status": {"tool": null, "args": {"order_id": null}, "result": {"state": null, "stage": null, "note": null, "release": null}}
+    "prospects": {
+      "tool": "crm_list_leads",
+      "args": {},
+      "result": {
+        "items": [
+          "leads",
+          "items",
+          "results",
+          "records",
+          "rows",
+          "data",
+          "result"
+        ]
+      },
+      "item": {
+        "id": [
+          "lead_id",
+          "id"
+        ],
+        "company": [
+          "company",
+          "company_name"
+        ],
+        "name": null,
+        "role": null,
+        "page": [
+          "business_reason",
+          "reason"
+        ],
+        "address": null
+      }
+    },
+    "slots": {
+      "tool": null,
+      "args": {},
+      "result": {
+        "items": null
+      },
+      "item": {
+        "id": null,
+        "text": null
+      }
+    },
+    "mail_send": {
+      "tool": null,
+      "args": {
+        "key": null,
+        "to": null,
+        "body": null
+      },
+      "fixed": {},
+      "result": {
+        "id": null
+      },
+      "lookup": {
+        "tool": null,
+        "args": {
+          "key": null
+        },
+        "found": null
+      }
+    },
+    "pipeline_update": {
+      "tool": null,
+      "args": {
+        "key": null,
+        "prospect": null,
+        "state": null,
+        "note": null
+      },
+      "fixed": {},
+      "result": {},
+      "lookup": {
+        "tool": null,
+        "args": {
+          "key": null
+        },
+        "found": null
+      }
+    },
+    "book": {
+      "tool": null,
+      "args": {
+        "key": null,
+        "slot": null,
+        "prospect": null
+      },
+      "fixed": {},
+      "result": {
+        "id": null,
+        "ok": null
+      },
+      "lookup": {
+        "tool": null,
+        "args": {
+          "key": null
+        },
+        "found": null
+      }
+    },
+    "approval_request": {
+      "tool": null,
+      "args": {
+        "key": null,
+        "kind": null,
+        "prospect": null,
+        "detail": null,
+        "usd": null,
+        "product": null
+      },
+      "fixed": {},
+      "result": {
+        "id": null
+      },
+      "lookup": {
+        "tool": null,
+        "args": {
+          "key": null
+        },
+        "found": null
+      }
+    },
+    "submit_order": {
+      "tool": null,
+      "args": {
+        "key": null,
+        "order_id": null,
+        "kind": null,
+        "product_id": null,
+        "client_name": null,
+        "request_text": null,
+        "approval_id": null
+      },
+      "fixed": {},
+      "result": {
+        "id": null,
+        "accepted": null
+      },
+      "lookup": {
+        "tool": null,
+        "args": {
+          "key": null
+        },
+        "found": null
+      }
+    },
+    "owner_task": {
+      "tool": null,
+      "args": {
+        "key": null,
+        "request_text": null,
+        "approval_id": null
+      },
+      "fixed": {},
+      "result": {
+        "id": null
+      },
+      "lookup": {
+        "tool": null,
+        "args": {
+          "key": null
+        },
+        "found": null
+      }
+    },
+    "order_status": {
+      "tool": "crm_get_delivery_order",
+      "args": {
+        "order_id": "order_id"
+      },
+      "result": {
+        "state": [
+          "status",
+          "state"
+        ],
+        "stage": [
+          "stage"
+        ],
+        "note": [
+          "note"
+        ],
+        "release": [
+          "release",
+          "version"
+        ]
+      }
+    }
   },
   "inbound": {
-    "mail.received": {"from": ["from", "from_address", "from.address", "from.email", "sender", "prospect_id", "person_id"], "body": ["body", "text", "content", "message.body", "message.text"]},
-    "approval.decided": {"approval": ["approval_id", "request_id", "approval.id", "id"], "status": ["decision", "status", "approved", "approval.status"], "why": ["reason", "why", "note", "comment"]},
-    "delivery.updated": {"order": ["order_id", "order.id", "delivery_id"], "state": ["state", "status"], "note": ["note", "message", "summary"], "release": ["release", "version"]},
-    "call.updated": {"prospect": ["prospect_id", "person_id", "address"], "booking": ["call_id", "booking_id", "id"], "state": ["state", "status"], "note": ["note", "reason", "summary"]},
-    "owner.changed": {"prices": ["prices", "change.prices"], "rules": ["rules", "change.rules"], "product": ["product_id", "product", "change.product_id"], "price_name": ["price_name", "change.price_name"], "usd": ["new_price_usd", "price_usd", "usd", "new_price", "price", "change.usd"], "effective": ["effective_at", "effective_from"]}
+    "mail.received": {
+      "from": [
+        "lead_id",
+        "from",
+        "from_address",
+        "from.address",
+        "from.email",
+        "sender",
+        "prospect_id",
+        "person_id",
+        "from_person"
+      ],
+      "body": [
+        "body",
+        "text",
+        "content",
+        "message.body",
+        "message.text"
+      ]
+    },
+    "approval.decided": {
+      "approval": [
+        "approval_id",
+        "request_id",
+        "approval.id",
+        "id"
+      ],
+      "status": [
+        "decision",
+        "status",
+        "approved",
+        "approval.status"
+      ],
+      "why": [
+        "reason",
+        "why",
+        "note",
+        "comment"
+      ]
+    },
+    "delivery.updated": {
+      "order": [
+        "order_id",
+        "order.id",
+        "delivery_id"
+      ],
+      "state": [
+        "state",
+        "status"
+      ],
+      "note": [
+        "note",
+        "message",
+        "summary"
+      ],
+      "release": [
+        "release",
+        "version"
+      ]
+    },
+    "call.updated": {
+      "prospect": [
+        "prospect_id",
+        "person_id",
+        "address"
+      ],
+      "booking": [
+        "call_id",
+        "booking_id",
+        "id"
+      ],
+      "state": [
+        "state",
+        "status"
+      ],
+      "note": [
+        "note",
+        "reason",
+        "summary"
+      ]
+    },
+    "owner.changed": {
+      "prices": [
+        "prices",
+        "change.prices"
+      ],
+      "rules": [
+        "rules",
+        "change.rules"
+      ],
+      "product": [
+        "product_id",
+        "product",
+        "change.product_id"
+      ],
+      "price_name": [
+        "price_name",
+        "change.price_name"
+      ],
+      "usd": [
+        "new_price_usd",
+        "price_usd",
+        "usd",
+        "new_price",
+        "price",
+        "change.usd"
+      ],
+      "effective": [
+        "effective_at",
+        "effective_from"
+      ]
+    }
   },
   "words": {
-    "approved": ["approved", "approve", "accepted", "yes", "true"],
-    "refused": ["refused", "rejected", "reject", "denied", "declined", "no", "false"],
-    "delivered": ["delivered", "completed", "released", "done"],
-    "failed": ["failed", "cancelled", "canceled", "rejected"],
-    "call_off": ["cancelled", "canceled", "declined", "no_show", "no-show", "missed"]
+    "approved": [
+      "approved",
+      "approve",
+      "accepted",
+      "yes",
+      "true"
+    ],
+    "refused": [
+      "refused",
+      "rejected",
+      "reject",
+      "denied",
+      "declined",
+      "no",
+      "false"
+    ],
+    "delivered": [
+      "delivered",
+      "completed",
+      "released",
+      "done"
+    ],
+    "failed": [
+      "failed",
+      "cancelled",
+      "canceled",
+      "rejected"
+    ],
+    "call_off": [
+      "cancelled",
+      "canceled",
+      "declined",
+      "no_show",
+      "no-show",
+      "missed"
+    ]
   },
-  "manual_changes": {}
+  "manual_changes": {},
+  "_waiting": {
+    "mail_send": "world_channel_send: the channel id and the form of payload for a mail are not known yet",
+    "pipeline_update": "crm_upsert_lead: takes only its own stages and needs a reason; our states researched, in_conversation and no_reply do not exist there. Needs a translation in code",
+    "slots": "calendar_list_slots: needs the owner's id, not known yet",
+    "book": "calendar_book_call: also needs attendees, which our code does not pass",
+    "approval_request": "teamchat_request_approval: needs a channel id and an amount in cents; our code passes dollars. Mapping it now would ask for a wrong amount",
+    "submit_order": "crm_submit_delivery_order: needs price_cents, lead_id and start_week, which our code does not pass"
+  },
+  "manual_brief": {}
 }

@@ -28,7 +28,7 @@ _STOP = r"(?:stop|quit|cease)\s+(?:writing|emailing|e-mailing|mailing|contacting
 OPT_OUT = re.compile(rf"\bunsubscribe\b|\b{_STOP}|leave (?:me|us) alone|"
                      r"(?:remove|take) (?:me|us|my (?:address|email)|our (?:address|email)s?) (?:from|off)|"
                      r"(?:do not|don't|never|please don't) (?:contact|write|email|e-mail|message|mail)(?: to)? (?:me|us)\b|"
-                     r"no more (?:e-?mails|messages|mail)|opt(?:ing)?[- ]?out", re.I)
+                     r"no more (?:e-?mails|messages|mail)|opt(?:ing)?[- ]?(?:(?:me|us) )?out", re.I)
 COMPANY_WIDE = re.compile(r"\b(us|our (?:team|company|address|addresses|emails?)|anyone (?:here|at)|all of us|nobody here)\b", re.I)
 
 # Not sure, but it may be an opt-out: code stops all contact and the owner decides (tier 3). A wrong guess costs the owner a look.

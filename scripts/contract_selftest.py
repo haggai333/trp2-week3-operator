@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 from adapters.operator import Operator                                             # noqa: E402
 from adapters.relay import Relay                                                   # noqa: E402
 from adapters.simhours import Config                                               # noqa: E402
-from evals.fake_simhours import FakeRelay, FakeWorld, mapping                      # noqa: E402
+from evals.fake_simhours import FakeRelay, FakeWorld, fake_brief, mapping                      # noqa: E402
 from opagent import VERSION                                                        # noqa: E402
 from opagent.models import FakeModel                                               # noqa: E402
 
@@ -31,7 +31,7 @@ def until(fn, seconds=12):
 
 
 def start(run, world, **kw):
-    return {"run_id": run, "client_name": "Fake client", "brief": "A fake brief", "goal": {"text": "book calls", "measure": "calls"}, "world": world, "virtual_now": DAY1, **kw}
+    return {"run_id": run, "client_name": "Fake client", "brief": fake_brief(), "goal": {"text": "book calls", "measure": "calls"}, "world": world, "virtual_now": DAY1, **kw}
 
 
 def main():
