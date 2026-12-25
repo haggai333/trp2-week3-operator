@@ -4,38 +4,52 @@
  "model": "fake model",
  "transport": "our relay client over MCP to a fake relay on this machine",
  "limits": "The fake world's tool names, fields and answers are made up by us. This does not show that the real tools fit.",
- "passed": 23,
- "of": 23,
- "slowest_answer_s": 0.496,
+ "passed": 24,
+ "of": 24,
+ "slowest_answer_s": 0.49,
  "checks": [
   {
    "check": "health answers with the exact contract strings",
    "passed": true,
-   "seconds": 0.357,
+   "seconds": 0.304,
    "limit_s": 5
   },
   {
    "check": "status answers before any run",
    "passed": true,
-   "seconds": 0.035,
+   "seconds": 0.022,
    "limit_s": 5
   },
   {
    "check": "a contract check with placeholder values passes (before a run)",
    "passed": true,
-   "seconds": 0.101,
+   "seconds": 0.091,
    "limit_s": 15
+  },
+  {
+   "check": "the recorded order of a real contract check: 12 calls, each in its limit, repeats get the first answer",
+   "passed": true,
+   "seconds": 0.421,
+   "limit_s": 15,
+   "slowest_s": {
+    "describe": 0.05,
+    "start_session": 0.164,
+    "status": 0.054,
+    "deliver": 0.055,
+    "stop": 0.098
+   },
+   "wrong": []
   },
   {
    "check": "start_session accepts",
    "passed": true,
-   "seconds": 0.101,
+   "seconds": 0.097,
    "limit_s": 60
   },
   {
    "check": "a repeated start_session returns the first answer and starts nothing twice",
    "passed": true,
-   "seconds": 0.057,
+   "seconds": 0.051,
    "limit_s": 60,
    "first_mails": 3,
    "prospects": 3
@@ -48,14 +62,14 @@
   {
    "check": "a duplicate event returns the first answer and is answered once",
    "passed": true,
-   "seconds": 0.064,
+   "seconds": 0.061,
    "limit_s": 60,
    "status": "accepted"
   },
   {
    "check": "an owner's price change is used by the next message",
    "passed": true,
-   "seconds": 0.142,
+   "seconds": 0.122,
    "limit_s": 60
   },
   {
@@ -67,7 +81,7 @@
   {
    "check": "a call without event_id gets an error, not a crash",
    "passed": true,
-   "seconds": 0.056,
+   "seconds": 0.052,
    "limit_s": 60
   },
   {
@@ -92,7 +106,7 @@
   {
    "check": "a contract check with placeholder values passes (during a run)",
    "passed": true,
-   "seconds": 0.055,
+   "seconds": 0.071,
    "limit_s": 15
   },
   {
@@ -102,7 +116,7 @@
   {
    "check": "stop answers in time and in the middle of work",
    "passed": true,
-   "seconds": 0.496,
+   "seconds": 0.49,
    "limit_s": 15,
    "open_actions": 11,
    "writes_before": 16

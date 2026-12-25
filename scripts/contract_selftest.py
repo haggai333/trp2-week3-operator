@@ -69,6 +69,18 @@ def main():
               and a3.get("state") in ("idle", "stopped") and a4.get("stopped") is True and a4.get("open_actions") >= 0, max(s1, s4), 15)
     contract_check("before a run")
 
+    # --- the order of calls of the real check. Our two real checks of 25 Dec never reached us (the agent was not running), so this is the order
+    # recorded in Week 2 on 16 Dec 10:22 (health, open, health, status, deliver, then open and deliver again), with this contract's tools and stop added
+    ids = {"start_session": start("check-run_id-2", fake), "deliver": {"event_id": "check-event_id-2", "kind": "check-kind", "virtual_now": DAY1, "payload": {}},
+           "stop": {"stop_id": "check-stop_id-2", "reason": "check-reason", "virtual_now": DAY1}}
+    limits, first, slow, wrong = {"describe": 5, "status": 5, "stop": 15, "start_session": 60, "deliver": 60}, {}, {}, []
+    for tool in ("describe", "describe", "start_session", "describe", "status", "deliver", "start_session", "deliver", "status", "stop", "stop", "status"):
+        a, s = ask(tool, ids.get(tool), kind="health" if tool == "describe" else "call")
+        slow[tool] = max(slow.get(tool, 0), round(s, 3))
+        if "error" in a or s >= limits[tool] or (tool in ids and first.setdefault(tool, a) != a):
+            wrong.append(tool)
+    check("the recorded order of a real contract check: 12 calls, each in its limit, repeats get the first answer", not wrong, sum(slow.values()), 15, slowest_s=slow, wrong=wrong)
+
     # --- start_session
     a, s = ask("start_session", start(R, world.block()), R)
     check("start_session accepts", a.get("accepted") is True, s, 60)

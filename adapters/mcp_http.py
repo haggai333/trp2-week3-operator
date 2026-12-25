@@ -79,8 +79,11 @@ class McpHttp:
                 if out:
                     self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(out)))
-                self.end_headers()
-                self.wfile.write(out)
+                try:
+                    self.end_headers()
+                    self.wfile.write(out)
+                except (BrokenPipeError, ConnectionResetError):
+                    self.close_connection = True               # the caller has gone
 
             def do_GET(self):
                 self.answer(405 if self.path == "/mcp" else 404)

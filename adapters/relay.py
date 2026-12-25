@@ -14,7 +14,7 @@ The platform allows 4 waiting polls per key; at most 3 pollers run, so one slot 
 Settings: SIMHOURS_RELAY_KEY (needed) and SIMHOURS_RELAY_URL from the environment or .env; RELAY_POLLERS."""
 from __future__ import annotations
 
-import argparse, asyncio, logging, os, signal, sys, time
+import argparse, asyncio, fcntl, logging, os, signal, sys, time
 from datetime import datetime
 from pathlib import Path
 
@@ -27,6 +27,8 @@ from .redact import add_secret, jsonl
 log = logging.getLogger("relay")
 RELAY_URL = "https://simhours.10academy.org/api/mcp/relay"
 MAX_POLLERS = 3
+HEARTBEAT_S = 60
+CONFIRM_S = 5            # a second Ctrl+C within this time stops the agent
 
 
 def settings() -> dict:
@@ -66,6 +68,7 @@ class Relay:
         self.active: set[str] = set()
         self.tasks: set[asyncio.Task] = set()
         self.stop = asyncio.Event()
+        self.last_poll, self.items, self.last_int = time.monotonic(), 0, float("-inf")
 
     async def connect(self, seen_gen=None, which: str = "poll"):
         async with self.locks[which]:
@@ -109,9 +112,12 @@ class Relay:
                 log.error("poller %d: %s", n, e)
                 await asyncio.sleep(2)
                 continue
+            self.last_poll = time.monotonic()
             item = res.get("item") if "item" in res else (res if res.get("message_id") else None)
             if not item:
                 continue
+            self.items += 1
+            log.info("received %s %s", item.get("kind"), item.get("tool") or item.get("type") or "")
             t = asyncio.create_task(self.handle(item))
             self.tasks.add(t)
             t.add_done_callback(self.tasks.discard)
@@ -184,11 +190,29 @@ class Relay:
                 code = "internal_error"
             return None, {"code": code, "message": f"{type(e).__name__}: {e}"[:500] if code == "invalid_input" else type(e).__name__}
 
+    async def heartbeat(self):
+        """One line a minute, so that a silent terminal means that the agent is not running."""
+        while True:
+            await asyncio.sleep(HEARTBEAT_S)
+            age = time.monotonic() - self.last_poll
+            log.log(logging.INFO if age < 60 else logging.ERROR, "%s: last poll answered %.0f s ago, %d calls received",
+                    "listening" if age < 60 else "NOT REACHING THE RELAY", age, self.items)
+
+    def on_signal(self, name: str):
+        """25 Dec 09:49: the agent ended on a Ctrl+C without a word, and two contract checks found nobody (504)."""
+        if name == "SIGINT" and time.monotonic() - self.last_int > CONFIRM_S:
+            self.last_int = time.monotonic()
+            log.warning("Ctrl+C: STILL RUNNING. Press it again within %d s to stop the agent; Sim Hours then gets no answer", CONFIRM_S)
+            return
+        log.warning("STOPPED by %s: Sim Hours gets no answer until the agent is started again", name)
+        self.stop.set()
+
     async def run(self):
         await self.connect(which="poll")
         await self.connect(which="ctl")
         pollers = [asyncio.create_task(self.poller(i)) for i in range(self.pollers)]
         log.info("listening on the relay: %d pollers", len(pollers))
+        pollers.append(asyncio.create_task(self.heartbeat()))
         await self.stop.wait()
         for p in pollers:
             p.cancel()
@@ -207,6 +231,11 @@ async def main():
                         handlers=[logging.FileHandler(a.folder / "relay.log"), logging.StreamHandler()])
     for noisy in ("httpx", "httpx2", "mcp"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    lock = open(a.folder / "relay.lock", "a+")                 # held until the process ends, however it ends
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("another agent is already running on this folder; two would take each other's calls")
     cfg = settings()
     if not cfg["key"]:
         sys.exit("SIMHOURS_RELAY_KEY is missing in .env")
@@ -214,8 +243,8 @@ async def main():
     op = Operator(a.folder, LiveModel() if a.model == "live" else FakeModel())
     relay = Relay(op, cfg["url"], cfg["key"], cfg["pollers"])
     loop = asyncio.get_running_loop()
-    for s in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(s, relay.stop.set)
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):   # SIGHUP: the terminal window was closed
+        loop.add_signal_handler(s, relay.on_signal, s.name)
     await relay.run()
     op.close()
 
