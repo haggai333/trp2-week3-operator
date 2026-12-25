@@ -130,10 +130,18 @@ class Session:
         got = got.get(self.run_id) if isinstance(got, dict) else None
         return got if isinstance(got, dict) else {}
 
+    def _standard(self, products, source):
+        """The price that holds from the start, named by the brief, a person of the owner's side or manual_brief. An owner's later change is not one."""
+        for pid in products:
+            p = self.registry.products().get(pid)
+            if p and p["price_version"] == 1 and self.services.kv(f"standard:{pid}") is None:
+                self.services.keep(f"standard:{pid}", {"usd": p["prices"][p["delivery"]["order_price"]]["usd"], "source": source})
+
     def load_brief(self, args):
         self.manual_seen = self._manual()
         self.brief, self.new_brief = brief.load(args, self.registry, self.manual_seen), True
         brief.save(self.dir / "brief.json", self.brief)
+        self._standard(self.brief["products"], "brief")
         self.note(trigger="brief", action="load the brief", decision="applied", reason=f"{len(self.brief['products'])} products, {len(self.brief['facts'])} facts, "
                   f"{len(self.brief['questions'])} questions to the owner", products=self.brief["products"], questions=sorted(self.brief["questions"]))
 
@@ -146,10 +154,11 @@ class Session:
             self.new_brief = False
         manual = self._manual()
         if manual and manual != self.manual_seen:
-            self.manual_seen = manual
+            self.manual_seen, before = manual, set(self.registry.products())
             try:
                 self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, manual, self.brief)
                 brief.save(self.dir / "brief.json", self.brief)
+                self._standard(set(self.registry.products()) - before, "manual_brief")
                 self.note(trigger="brief", action="answers entered by a person", decision="applied", reason=f"{len(self.brief['questions'])} questions left", products=self.brief["products"])
             except ValueError as e:
                 self.note(trigger="brief", action="answers entered by a person", decision="not usable", reason=str(e)[:200])
@@ -176,9 +185,11 @@ class Session:
             return
         self.services.keep("team_channels", self.know.channels())
         self.learned, limits, products = n, self.know.limits(), []
+        found = {}
         for pid in self.know.products:
             if pid not in self.registry.products() and (got := self.know.price(pid)):
                 products.append({"id": pid, "name": pid.replace("-", " ").replace("_", " ").title(), "prices": {got[1] or "price": {"usd": got[0], "for": "one pilot" if got[1] else pid}}})
+                found[pid] = got[2]
                 if got[2].startswith("policy:"):               # pages can be out of date, and no person named a price
                     self.store_question(f"{pid}: price from a page", f"I use ${got[0]:g} for {pid}. It comes only from the page {got[2][7:]}. Is it still right?")
                 self.note(trigger="discovery", action="price", decision="applied", reason=f"{pid}: ${got[0]:g}, source {got[2]}")
@@ -187,6 +198,7 @@ class Session:
             mine = manual.get("products") if isinstance(manual.get("products"), list) else []
             self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, {**manual, "products": mine + products}, self.brief)
             self.new_questions = True
+            self._standard([p for p, src in found.items() if src.split(":")[0] in ("person", "view")], "the owner's people or briefing")
         for pid in self.registry.products():
             self.registry.add_limits(pid, [x["text"] for x in limits])
         self.brief = {**self.brief, "requirements": [{"text": x["text"], "source": x["source"], "said": x["raw"]} for x in limits]}

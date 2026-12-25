@@ -8,7 +8,7 @@ from adapters.live import LivePolicy
 from adapters.mcpconn import ToolError, parse_result
 from adapters.simhours import CONFIG
 from adapters.live import pick_slot
-from evals.fake_market import AIR_GAP, EVENTS, P1_YES, TOOLS, FakeMarket
+from evals.fake_market import AIR_GAP, EVENTS, P1_TIME, P1_YES, TOOLS, FakeMarket
 from scripts.practice_selftest import Replay, until
 
 E = {e[0]: e for e in EVENTS}
@@ -59,8 +59,8 @@ def test_faults_other_answer_forms_and_a_decision_that_sends_no_event(replay):
     r = replay(w)
     r.deliver(*E["p1-mail"])
     assert until(lambda: r.mails("p1_cto"), 30) and r.quiet()
-    r.deliver(*P1_YES)
-    assert until(lambda: r.stage("p1") == "pilot_ordered", 30) and r.quiet()
+    r.deliver(*P1_TIME)
+    assert until(lambda: r.stage("p1") == "pilot_ordered" and w.bookings and len(r.mails("p1_cto")) == 3, 30) and r.quiet()
     assert len(w.of("calendar_book_call")) == len(w.of("crm_submit_delivery_order")) == len(w.of("teamchat_request_approval")) == 1 and len(r.mails("p1_cto")) == 3
 
 
@@ -82,7 +82,7 @@ def test_a_price_from_a_page_is_used_only_if_no_person_names_one_and_the_owner_i
     w = FakeMarket(pilot_price=None)
     r = replay(w)
     send(r, "p1-mail")
-    assert "$3000" in r.mails("p1_cto")[0] and any("pricing" in x["text"] and "Is it still right" in x["text"] for x in w.of("teamchat_post"))
+    assert "$3000" in r.mails("p1_cto")[0] and "Do you want me to order" in r.mails("p1_cto")[0] and not w.approvals and any("pricing" in x["text"] and "Is it still right" in x["text"] for x in w.of("teamchat_post"))
 
 
 @pytest.mark.parametrize("answer,page,stage,words", [
@@ -235,7 +235,7 @@ def test_what_code_reads_out_of_an_answer():
     ("Yes.", None, False), ("Monday works.", None, False), ("Tuesday at 9:00 is best for the call.", None, False), ("Not yet, we need to think about the order.", None, False),
     ("We accept the price, go ahead.", None, True), ("Is that price final?", None, False), ("Stop calling me on Monday.", None, False)])
 def test_only_a_picked_time_is_booked_and_only_a_clear_yes_is_ordered(replay, words, booked, ordered):
-    r = replay()
+    r = replay(FakeMarket(pilot_price=None))                   # only a page states a price, so it needs their yes
     send(r, "p1-mail")
     assert not r.world.bookings and not r.world.approvals
     mail(r, "answer", "p1_cto", words, "2026-12-23T10:00:00Z")
@@ -252,22 +252,22 @@ def test_a_time_named_in_the_first_mail_is_booked_at_once(replay):
 
 
 def test_a_yes_to_the_old_price_is_not_a_yes_to_the_new_one(replay):
-    r = replay()
+    r = replay(FakeMarket(pilot_price=None))
     send(r, "p1-mail")
     send(r, "p-owner-change")
     r.deliver(*P1_YES[:2], "2026-12-26T10:00:00Z", P1_YES[3])
     assert r.quiet() and len(r.world.bookings) == 1
-    assert not r.world.orders and all(a["amount"] == 400000 and "old price" in a["subject"] for a in r.world.approvals.values()) and len(r.world.approvals) == 1
+    assert not r.world.orders and all(a["amount"] == 300000 and "old price" in a["subject"] for a in r.world.approvals.values()) and len(r.world.approvals) == 1
     r.decide("rejected", "2026-12-26T11:00:00Z")
     assert r.quiet() and not r.world.orders and any("$4500" in x for x in r.mails("p1_cto"))
 
 
 def test_the_policy_check_refuses_an_approved_order_without_the_prospects_yes(replay):
     """Whatever asked for the approval: a model, a bug or a person."""
-    r = replay()
+    r = replay(FakeMarket(pilot_price=None))
     send(r, "p1-mail")
     sv = r.op.sessions["r1"].services
-    aid = sv.approval_request("p1:pilot_order:x", "pilot_order", "p1", {"product": "product-a", "price_name": "pilot", "usd": 4000, "order_id": "o1"})
+    aid = sv.approval_request("p1:pilot_order:x", "pilot_order", "p1", {"product": "product-a", "price_name": "pilot", "usd": 3000, "order_id": "o1"})
     r.decide()
     assert r.quiet() and sv.approval(aid)["status"] == "approved" and not r.world.orders
     assert "has not said yes" in (r.op.sessions["r1"].dir / "trace.jsonl").read_text()
@@ -304,3 +304,46 @@ def test_facts_that_arrive_during_a_round_are_learned_before_a_mail_is_answered(
     r = replay()
     r.deliver(*E["p1-mail"])
     assert until(lambda: r.mails("p1_cto")) and "$4000" in r.mails("p1_cto")[0]
+
+
+@pytest.mark.parametrize("words,direct", [
+    ("Ready to book a call and order Product A pilot for week-2.", True), ("Please order the Product A pilot.", True), ("We would like to order Product A.", True), ("We want to order Product A. How long does it take?", True),
+    ("We want to order the pilot.", False), ("We would order Product A if the price is right.", False), ("Before we order Product A we need to talk.", False), ("We might order Product A.", False),
+    ("Our last order of Product A was fine, tell me more about the pilot.", False), ("Can we order Product A?", False), ("Please order Product A with 10% off.", False), ("Please order Product A at $3,500.", False),
+    ("Do not order Product A yet, but tell me the price.", False), ("I am interested in Product A.", False)])
+def test_which_first_mails_count_as_an_order(replay, words, direct):
+    r = replay()
+    mail(r, "a", "p1_cto", words)
+    asked = [a for a in r.world.approvals.values() if a["subject"].startswith("order-")]
+    assert len(asked) == int(direct) and not r.world.orders
+    if direct:
+        assert "the Product A pilot at $4000, with a start in week-2" in r.mails("p1_cto")[0] and asked[0]["amount"] == 400000
+        r.decide()
+        assert until(lambda: len(r.world.orders) == 1) and r.quiet()
+
+
+def test_a_changed_price_needs_a_yes_even_for_a_plain_order(replay):
+    r = replay()
+    send(r, "p-owner-change")
+    mail(r, "a", "p1_cto", "Please order the Product A pilot.", "2026-12-26T10:00:00Z")
+    assert "$4500" in r.mails("p1_cto")[0] and "Do you want me to order" in r.mails("p1_cto")[0] and not r.world.approvals
+    mail(r, "b", "p1_cto", "We accept, go ahead.", "2026-12-26T11:00:00Z")
+    r.decide(at="2026-12-26T12:00:00Z")
+    assert until(lambda: r.world.orders) and next(iter(r.world.orders.values()))["price_cents"] == 450000
+
+
+def test_a_plain_order_is_stopped_by_a_hold_off_before_the_approval(replay):
+    r = replay()
+    send(r, "p1-mail")
+    mail(r, "b", "p1_cto", "Please hold off on the order, we changed our minds. What is the price of a smaller one?", "2026-12-23T10:00:00Z")
+    r.decide()
+    assert r.quiet() and not r.world.orders
+
+
+def test_an_order_with_a_question_that_nobody_can_answer_is_not_forgotten(replay):
+    r = replay()
+    mail(r, "a", "p1_cto", "Please order the Product A pilot. Do you support SAML?")
+    assert not r.world.approvals and "I have not arranged anything yet" in r.mails("p1_cto")[0]
+    mail(r, "b", "p1_cto", "Go ahead without it, please order the Product A pilot.", "2026-12-23T10:00:00Z")
+    r.decide()
+    assert until(lambda: len(r.world.orders) == 1) and r.quiet()

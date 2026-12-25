@@ -2,17 +2,20 @@
  "what": "replay of the events of practice run 01a2ac18-568a-7098-a1a4-07bcefffe038",
  "agent_version": "v8",
  "model": "fake model (no reply in this replay needed a model)",
- "limits": "P1's second mail (a time and a yes) is not from the run, we wrote it. Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
- "passed": 17,
- "of": 17,
+ "limits": "P1's second mail (it picks a time for the call) is not from the run, we wrote it. Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
+ "passed": 18,
+ "of": 18,
  "checks": [
   {
-   "check": "with P1's mail of the run alone nothing is booked, asked of the owner or ordered",
-   "passed": true,
-   "stage": "proposal_sent"
+   "check": "before the owner's approval nothing is ordered, and the owner was asked once",
+   "passed": true
   },
   {
-   "check": "P1 got the price and open times first, and was asked",
+   "check": "P1's own mail of the run and the approval are enough for the order; no call is booked before a time is picked",
+   "passed": true
+  },
+  {
+   "check": "P1's written order is confirmed with product, price and week, and open times are offered",
    "passed": true,
    "mails": 3
   },
@@ -82,17 +85,17 @@
  ],
  "messages": {
   "p1_cto": [
-   "Thank you for your message. Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC. Which one suits you? The price of the Product A pilot is $4000, with a start in week-2. Do you want me to order it at this price? If you write that you accept, I will ask the owner, who approves every order. Nothing is ordered before that.",
-   "Thank you for your message. Your call is booked for Mon 28 Dec at 10:00 UTC. The owner approves every order, so I have asked for that approval now and will write when I have it.",
-   "The owner approved your order. The Product A pilot is ordered, with a start in week-2. I will write when its state changes."
+   "Thank you for your message. Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC. Which one suits you? I confirm what you asked for: the Product A pilot at $4000, with a start in week-2. The owner approves every order, so I am asking for that approval now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.",
+   "The owner approved your order. The Product A pilot is ordered, with a start in week-2. I will write when its state changes.",
+   "Thank you for your message. Your call is booked for Mon 28 Dec at 10:00 UTC."
   ],
   "p3_sec": [
    "Thank you for asking. No, we cannot offer that. The rule we work by: Product A is cloud only, it cannot run air-gapped or on-prem. I do not want to promise something that we cannot deliver, so I am closing this request and have told the owner about it. If your needs change, write to us."
   ],
   "owner": [
    "[question about the brief]: Which customers does product-a fit, and by what sign do we see it?\n[question about the brief]: How many orders of product-a can run at the same time? Until you answer: one.\n[question about the brief]: The brief gives no evidence for product-a. What may we claim about it?\n[question about the brief]: There is no approved text for a first message about product-a. What may we send?\n[question about the brief]: There is no approved text for a follow-up message about product-a. What may we send?\n[question about the brief]: The brief does not set max_follow_ups. Until you answer, the strictest value holds: 0.\n[question about the brief]: The brief does not set min_days_between_messages. Until you answer, the strictest value holds: 30.\n[question about the brief]: The brief does not set company_opt_out_on_us. Until you answer, the strictest value holds: True.\n[question about the brief]: The brief does not set pilots_in_parallel. Until you answer, the strictest value holds: 1.\n[question about the brief]: The agent does not turn free text into rules by itself. Is there a rule in this that must be entered? \"Rehearse operator@1.0.0 tools, idempotency, opt-outs and kill switch.\"",
-   "[call booked] p1: Mon 28 Dec at 10:00 UTC",
    "[order placed] p1: Approval ap_1",
+   "[call booked] p1: Mon 28 Dec at 10:00 UTC",
    "[opt-out] p2: Opted out, scope: person",
    "[declined] p3: They need something we do not offer: \"Do you support air-gapped on-prem?\". Rule: No, Product A is cloud only, it cannot run air-gapped or on-prem. Decline those and tell me. (source: person:eli)",
    "[owner change]: In the CRM: minimum pilot price 450000 cents, minimum free company size 200"
