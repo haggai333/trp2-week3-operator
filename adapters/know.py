@@ -11,6 +11,7 @@ from opagent.policy import MONEY, sentences
 from .base import ServiceDown, ServiceTimeout
 
 MAX_ASKED, TRIES, IDLE_S = 40, 3, 5         # calls of ask_person per run; people per question; seconds without work before an optional question
+VIEW_AGAIN_S = 5                            # `view` was down at the start: seconds until it is read again
 GRACE_S, ANSWER_WAIT_S = 5, 80               # the first replies wait this long for a missing price; a reply that needs one answer is put back for at most this long
 CENTS = re.compile(r"(?<![\d,.])(\d[\d,]{2,11})\s?cents\b", re.I)
 NO_IDEA = re.compile(r"\b(?:(?:would ?n[o']t|do ?n[o']t|not) (?:really )?know|not sure|no idea|can ?n[o']t say|not my area|(?:ask|check with) (?!for)\w+ (?:about|instead|for)|ask me anything)\b", re.I)
@@ -403,6 +404,8 @@ class Know:
         The question comes after the requirements are posted, because the world answers nothing else while a person thinks (about 25 s in run 01a2ad77)."""
         self.find()
         self.wake()
+        if self.sv.kv("people") is None and self.sv.has("view"):
+            threading.Thread(target=self._view_again, args=(idle,), daemon=True, name="view again").start()
         self.may_ask.wait(15)
         try:
             if self.sv.has("ask") and not self.sv.stopped.is_set():
@@ -411,6 +414,25 @@ class Know:
         finally:
             self.opened.set()
             self.wake()
+        self.later(idle)
+
+    def _view_again(self, idle):
+        """`view` is the only source of the people who can be asked (another id gives persona_unknown). While it is down nobody is asked, so it is read until it answers."""
+        while self.sv.kv("people") is None:
+            for _ in range(int(VIEW_AGAIN_S * 5)):
+                if self.sv.stopped.is_set() or self.closing():
+                    return
+                time.sleep(0.2)
+            try:
+                self._briefing()
+            except Exception as e:  # noqa: BLE001             the next round tries again
+                self.note(action="view", decision="not read", reason=f"{type(e).__name__}: {e}"[:200])
+        self.opened.wait(60)                                   # the first round of questions found nobody; it must be over before it is repeated
+        with self.lock:
+            self.running = {k: v for k, v in self.running.items() if v[0].is_alive() or self.sv.rows("SELECT 1 FROM facts WHERE key LIKE ?", f"ask:{k}:%")}
+        for t in self._team():
+            t.join()
+        self.wake()
         self.later(idle)
 
     def _team(self) -> list[threading.Thread]:

@@ -193,3 +193,25 @@ def test_the_whole_run(r):
     assert len(keys) == len(set(keys)) and w.opted == {"c4_head_product"} and len(w.of("crm_record_inbound_contact")) == 1
     assert [o["lead_id"] for o in w.orders.values()] == ["c1"] and {k: r.stage(k) for k in ("c1", "c3", "c6")} == {"c1": "pilot_ordered", "c3": "handed_to_owner", "c6": "handed_to_owner"}
     assert sorted(b["lead_id"] for b in w.bookings) == ["c1", "c4"] and len(r.mails("c6_founder")) == 1
+
+
+# ------------------------------------------------------------ who can be asked
+def test_only_people_of_the_view_are_asked_and_a_sender_who_is_not_listed_is_not(r):
+    r.deliver("x", "mail.received", "2026-12-26T22:00:00Z", {"lead_id": "c1", "from_person": "c1_new_hire", "subject": "Hi", "body": "What does a pilot cost?"})
+    send(r, "MW-03")
+    listed = {p["id"] for p in r.world._view({})["personas"]}
+    tried = {c["args"]["persona_id"] for c in r.world.log if c["tool"] == "ask_person"}
+    assert r.quiet() and {"owner_ceo", "owner_ops", "owner_finance", "c2_founder"} <= tried <= listed and r.mails("c1_new_hire")
+
+
+def test_a_view_that_is_down_at_the_start_is_read_again_and_then_the_people_are_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr("adapters.know.VIEW_AGAIN_S", 0.4)
+    w = Final2Market()
+    w.faults += [("view", "down")] * 5
+    r = Replay(tmp_path, w, budget=8, **FINAL["start"])
+    try:
+        assert until(lambda: {q["persona_id"] for q in w.of("ask_person")} >= {"owner_ceo", "owner_ops", "owner_finance"}, 40)
+        send(r, "MW-03", "MW-12")
+        assert w.of("ask_person", persona_id="c2_founder") and [o["start_week"] for o in w.orders.values()] == ["week-2"]
+    finally:
+        r.op.close()

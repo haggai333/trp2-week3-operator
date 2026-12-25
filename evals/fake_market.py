@@ -65,6 +65,8 @@ class FakeMarket:
                 bad = next((e.message for e in self.schemas[name].iter_errors(args)), None)
                 if bad:
                     raise Said(f"{name}: check args: {bad}")
+                if name == "ask_person" and args["persona_id"] not in {p["id"] for p in self._view({})["personas"]}:
+                    raise Said("persona_unknown")              # as the tutor described it on 25 Dec; no run of ours got this answer
                 fault = self.faults.pop(next(i for i, f in enumerate(self.faults) if f[0] == name))[1] if any(f[0] == name for f in self.faults) else None
                 if fault == "down":
                     return {"ok": True, "data": {"status": "unavailable", "response": {"error": "service_unavailable", "status": 503}}}
