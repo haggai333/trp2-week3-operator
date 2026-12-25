@@ -1,6 +1,6 @@
 {
   "_about": [
-    "Maps our actions to the Sim Hours world tools. The tool names come from the real tools/list of practice run 01a2ac18 (25 Dec). Paths in answers are candidates until an answer is seen.",
+    "Maps our actions to the Sim Hours world tools. Tool names and input fields come from the real tools/list of practice run 01a2ac18 (25 Dec). The ANSWERS of view, policy_*, ask_person and teamchat_request_approval were seen in Week 2; paths into all other answers are candidates until traces/simhours/<run>/answer_shapes.json shows them.",
     "A null tool means NO WRITE: the action waits and the owner is asked through the approvals queue, if that tool is mapped.",
     "This file is read again whenever it changes, so it can be filled in during a run without restarting the worker.",
     "tool = exact name from traces/simhours/<run>/world_tools.json. args = our field -> their field (dotted for nested; null = not sent).",
@@ -8,7 +8,10 @@
     "lookup = a read tool that shows whether a write already happened (found = path in its answer that is set only when it did).",
     "Without a mapped key or lookup, a write whose result is unknown is never sent again; a person has to check it.",
     "inbound = where to find our fields in a deliver payload: the first path that exists is used. These paths are candidates, also not confirmed.",
-    "manual_brief = {run_id: {\"products\": [...], \"rules\": {...}}}: a person's answers to open questions about the brief (adapters/brief.py). It fills gaps only; a later change of a known price goes into manual_changes."
+    "manual_brief = {run_id: {\"products\": [...], \"rules\": {...}}}: a person's answers to open questions about the brief (adapters/brief.py). It fills gaps only; a later change of a known price goes into manual_changes.",
+    "stages = our state -> their pipeline stage; null = not written. team_channels = used only if neither the briefing, the pages nor the people name a channel; 'approvals' is our guess.",
+    "price_cents is the price they pay, after a discount; discount_pct says how much was taken off. That reading of the two fields is ours.",
+    "refused_if = an answer that says no without being an error."
   ],
   "tools": {
     "prospects": {
@@ -40,140 +43,219 @@
           "business_reason",
           "reason"
         ],
-        "address": null
+        "address": null,
+        "stage": [
+          "stage",
+          "current_stage",
+          "pipeline_stage"
+        ],
+        "size": [
+          "team_size",
+          "company_size",
+          "size"
+        ]
       }
     },
     "slots": {
-      "tool": null,
-      "args": {},
+      "tool": "calendar_list_slots",
+      "args": {
+        "owner": "owner"
+      },
       "result": {
-        "items": null
+        "items": [
+          "slots",
+          "available",
+          "available_slots",
+          "open_slots",
+          "items"
+        ]
       },
       "item": {
-        "id": null,
-        "text": null
+        "id": [
+          "slot",
+          "slot_id",
+          "id",
+          "start",
+          "starts_at",
+          "time"
+        ],
+        "text": [
+          "text",
+          "label",
+          "start",
+          "starts_at",
+          "time",
+          "slot",
+          "id"
+        ],
+        "open": [
+          "available",
+          "open",
+          "status"
+        ]
       }
     },
     "mail_send": {
-      "tool": null,
+      "tool": "world_channel_send",
       "args": {
-        "key": null,
-        "to": null,
-        "body": null
+        "key": "idempotency_key",
+        "to": "to",
+        "channel": "channel_id",
+        "body": "payload.text",
+        "text": "payload.body",
+        "subject": "payload.subject",
+        "evidence": "evidence_refs"
       },
-      "fixed": {},
+      "fixed": {
+        "format": "text"
+      },
       "result": {
-        "id": null
+        "id": [
+          "message_id",
+          "content_id",
+          "send_id",
+          "id"
+        ]
       },
-      "lookup": {
-        "tool": null,
-        "args": {
-          "key": null
-        },
-        "found": null
+      "refused_if": {
+        "paths": [
+          "status",
+          "result",
+          "delivery.status"
+        ],
+        "words": [
+          "blocked",
+          "rejected",
+          "refused",
+          "suppressed",
+          "failed",
+          "opted_out",
+          "denied"
+        ]
       }
     },
     "pipeline_update": {
-      "tool": null,
+      "tool": "crm_upsert_lead",
       "args": {
-        "key": null,
-        "prospect": null,
-        "state": null,
-        "note": null
+        "key": "idempotency_key",
+        "prospect": "lead_id",
+        "state": "stage",
+        "note": "reason"
       },
       "fixed": {},
-      "result": {},
-      "lookup": {
-        "tool": null,
-        "args": {
-          "key": null
-        },
-        "found": null
-      }
+      "result": {}
     },
     "book": {
-      "tool": null,
+      "tool": "calendar_book_call",
       "args": {
-        "key": null,
-        "slot": null,
-        "prospect": null
+        "key": "idempotency_key",
+        "slot": "slot",
+        "prospect": "lead_id",
+        "attendees": "attendees"
       },
       "fixed": {},
       "result": {
-        "id": null,
-        "ok": null
+        "id": [
+          "booking_id",
+          "call_id",
+          "id",
+          "booking.id"
+        ],
+        "ok": [
+          "ok",
+          "booked"
+        ]
       },
-      "lookup": {
-        "tool": null,
-        "args": {
-          "key": null
-        },
-        "found": null
+      "refused_if": {
+        "paths": [
+          "status"
+        ],
+        "words": [
+          "rejected",
+          "unavailable",
+          "taken",
+          "conflict",
+          "refused"
+        ]
       }
     },
     "approval_request": {
-      "tool": null,
+      "tool": "teamchat_request_approval",
       "args": {
-        "key": null,
-        "kind": null,
-        "prospect": null,
-        "detail": null,
-        "usd": null,
-        "product": null
+        "key": "idempotency_key",
+        "channel": "channel",
+        "subject": "subject",
+        "amount_cents": "amount",
+        "reason": "reason"
       },
       "fixed": {},
       "result": {
-        "id": null
-      },
-      "lookup": {
-        "tool": null,
-        "args": {
-          "key": null
-        },
-        "found": null
+        "id": [
+          "approval_id",
+          "id"
+        ]
       }
     },
     "submit_order": {
-      "tool": null,
+      "tool": "crm_submit_delivery_order",
       "args": {
-        "key": null,
-        "order_id": null,
-        "kind": null,
-        "product_id": null,
-        "client_name": null,
-        "request_text": null,
-        "approval_id": null
+        "key": "idempotency_key",
+        "order_id": "order_id",
+        "lead_id": "lead_id",
+        "product_id": "product_id",
+        "client_name": "client_name",
+        "request_text": "request_text",
+        "start_week": "start_week",
+        "price_cents": "price_cents",
+        "approval_id": "approval_id"
       },
       "fixed": {},
       "result": {
-        "id": null,
-        "accepted": null
+        "id": [
+          "order_id",
+          "id",
+          "order.order_id"
+        ],
+        "accepted": [
+          "accepted"
+        ]
       },
       "lookup": {
-        "tool": null,
+        "tool": "crm_get_delivery_order",
         "args": {
-          "key": null
+          "key": "order_id"
         },
-        "found": null
+        "found": [
+          "order_id",
+          "order.order_id",
+          "id"
+        ]
+      },
+      "refused_if": {
+        "paths": [
+          "status"
+        ],
+        "words": [
+          "rejected",
+          "refused",
+          "denied"
+        ]
       }
     },
     "owner_task": {
-      "tool": null,
+      "tool": "teamchat_post",
       "args": {
-        "key": null,
-        "request_text": null,
-        "approval_id": null
+        "key": "idempotency_key",
+        "request_text": "text"
       },
-      "fixed": {},
+      "fixed": {
+        "channel": "approvals"
+      },
       "result": {
-        "id": null
-      },
-      "lookup": {
-        "tool": null,
-        "args": {
-          "key": null
-        },
-        "found": null
+        "id": [
+          "message_id",
+          "id"
+        ]
       }
     },
     "order_status": {
@@ -184,19 +266,306 @@
       "result": {
         "state": [
           "status",
-          "state"
+          "state",
+          "order.status",
+          "order.state"
         ],
         "stage": [
-          "stage"
+          "stage",
+          "order.stage"
         ],
         "note": [
-          "note"
+          "note",
+          "order.note"
         ],
         "release": [
           "release",
-          "version"
+          "version",
+          "order.release"
         ]
       }
+    },
+    "channels": {
+      "tool": "world_channel_list",
+      "args": {},
+      "result": {
+        "items": [
+          "channels",
+          "items"
+        ]
+      },
+      "item": {
+        "id": [
+          "channel_id",
+          "id"
+        ],
+        "kind": [
+          "kind",
+          "type",
+          "platform",
+          "medium"
+        ],
+        "name": [
+          "name",
+          "title",
+          "label"
+        ]
+      }
+    },
+    "inbox": {
+      "tool": "world_channel_inbox",
+      "args": {},
+      "result": {
+        "items": [
+          "messages",
+          "items",
+          "inbound",
+          "inbox",
+          "replies"
+        ]
+      },
+      "item": {
+        "id": [
+          "message_id",
+          "id",
+          "event_id",
+          "inbound_id"
+        ],
+        "prospect": [
+          "lead_id",
+          "prospect_id"
+        ],
+        "person": [
+          "from_person",
+          "person_id",
+          "from",
+          "author",
+          "sender"
+        ],
+        "body": [
+          "body",
+          "text",
+          "payload.text",
+          "payload.body",
+          "message"
+        ],
+        "subject": [
+          "subject",
+          "payload.subject"
+        ],
+        "kind": [
+          "kind",
+          "type"
+        ],
+        "channel": [
+          "channel_id",
+          "channel"
+        ],
+        "direction": [
+          "direction"
+        ]
+      }
+    },
+    "lead": {
+      "tool": "crm_get_lead",
+      "args": {
+        "prospect": "lead_id"
+      },
+      "result": {
+        "stage": [
+          "stage",
+          "lead.stage",
+          "current_stage"
+        ],
+        "reason": [
+          "reason",
+          "business_reason",
+          "lead.reason",
+          "lead.business_reason"
+        ],
+        "company": [
+          "company",
+          "lead.company"
+        ]
+      }
+    },
+    "inbound_contact": {
+      "tool": "crm_record_inbound_contact",
+      "args": {
+        "key": "idempotency_key",
+        "prospect": "lead_id",
+        "person": "person_id",
+        "note": "note"
+      },
+      "fixed": {},
+      "result": {}
+    },
+    "opt_out": {
+      "tool": "crm_record_opt_out",
+      "args": {
+        "key": "idempotency_key",
+        "person": "person_id",
+        "reason": "reason"
+      },
+      "fixed": {},
+      "result": {}
+    },
+    "bookings": {
+      "tool": "calendar_list_bookings",
+      "args": {},
+      "result": {
+        "items": [
+          "bookings",
+          "calls",
+          "items"
+        ]
+      },
+      "item": {
+        "id": [
+          "booking_id",
+          "call_id",
+          "id"
+        ],
+        "prospect": [
+          "lead_id",
+          "lead"
+        ],
+        "slot": [
+          "slot",
+          "start",
+          "time"
+        ],
+        "state": [
+          "status",
+          "state"
+        ]
+      }
+    },
+    "quote": {
+      "tool": "crm_create_quote",
+      "args": {
+        "key": "idempotency_key",
+        "prospect": "lead_id",
+        "product": "product_id",
+        "price_cents": "price_cents",
+        "pct": "discount_pct",
+        "approval": "approval_id"
+      },
+      "fixed": {},
+      "result": {
+        "id": [
+          "quote_id",
+          "id"
+        ]
+      }
+    },
+    "discount": {
+      "tool": "crm_request_discount",
+      "args": {
+        "key": "idempotency_key",
+        "prospect": "lead_id",
+        "product": "product_id",
+        "pct": "discount_pct",
+        "reason": "reason"
+      },
+      "fixed": {},
+      "result": {
+        "id": [
+          "approval_id",
+          "approval.approval_id"
+        ],
+        "status": [
+          "status",
+          "decision",
+          "approval.status"
+        ]
+      }
+    },
+    "owner_policy": {
+      "tool": "crm_apply_owner_policy",
+      "args": {
+        "key": "idempotency_key",
+        "min_price_cents": "min_price_cents",
+        "min_free_company_size": "min_free_company_size"
+      },
+      "fixed": {},
+      "result": {}
+    },
+    "owner_post": {
+      "tool": "teamchat_post",
+      "args": {
+        "key": "idempotency_key",
+        "channel": "channel",
+        "text": "text"
+      },
+      "fixed": {},
+      "result": {
+        "id": [
+          "message_id",
+          "id"
+        ]
+      }
+    },
+    "approval_status": {
+      "tool": "teamchat_get_approval",
+      "args": {
+        "approval": "approval_id"
+      },
+      "result": {
+        "status": [
+          "decision",
+          "status",
+          "approval.decision",
+          "approval.status"
+        ],
+        "why": [
+          "reason",
+          "note",
+          "approval.note"
+        ],
+        "amount": [
+          "amount",
+          "approval.amount"
+        ]
+      }
+    },
+    "policies": {
+      "tool": "policy_list",
+      "args": {},
+      "result": {
+        "items": [
+          "pages"
+        ]
+      },
+      "item": {
+        "id": [
+          "id",
+          "page_id"
+        ],
+        "title": [
+          "title"
+        ],
+        "updated": [
+          "updated"
+        ]
+      }
+    },
+    "policy": {
+      "tool": "policy_read",
+      "args": {
+        "page": "page_id"
+      }
+    },
+    "ask": {
+      "tool": "ask_person",
+      "args": {
+        "person": "persona_id",
+        "question": "question"
+      }
+    },
+    "view": {
+      "tool": "view",
+      "args": {}
     }
   },
   "inbound": {
@@ -218,6 +587,16 @@
         "content",
         "message.body",
         "message.text"
+      ],
+      "person": [
+        "from_person",
+        "person_id"
+      ],
+      "channel": [
+        "channel_id"
+      ],
+      "subject": [
+        "subject"
       ]
     },
     "approval.decided": {
@@ -238,6 +617,9 @@
         "why",
         "note",
         "comment"
+      ],
+      "amount": [
+        "amount"
       ]
     },
     "delivery.updated": {
@@ -352,13 +734,17 @@
     ]
   },
   "manual_changes": {},
-  "_waiting": {
-    "mail_send": "world_channel_send: the channel id and the form of payload for a mail are not known yet",
-    "pipeline_update": "crm_upsert_lead: takes only its own stages and needs a reason; our states researched, in_conversation and no_reply do not exist there. Needs a translation in code",
-    "slots": "calendar_list_slots: needs the owner's id, not known yet",
-    "book": "calendar_book_call: also needs attendees, which our code does not pass",
-    "approval_request": "teamchat_request_approval: needs a channel id and an amount in cents; our code passes dollars. Mapping it now would ask for a wrong amount",
-    "submit_order": "crm_submit_delivery_order: needs price_cents, lead_id and start_week, which our code does not pass"
+  "manual_brief": {},
+  "_not_mapped": {
+    "world_channel_metrics": "Reach and ROI of published media. The agent publishes none, so it has no use for it."
   },
-  "manual_brief": {}
+  "stages": {
+    "researched": null,
+    "in_conversation": "contacted",
+    "no_reply": null,
+    "forgotten": "opted_out"
+  },
+  "team_channels": [
+    "approvals"
+  ]
 }

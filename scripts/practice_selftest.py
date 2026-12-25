@@ -1,0 +1,125 @@
+"""Replay of practice run 01a2ac18 against a fake world with the real tool names and input schemas.
+    python scripts/practice_selftest.py        -> evals/results/practice_selftest.json
+The events are the ones that Sim Hours sent. What the people, pages and tools answer is made up (evals/fake_market.py). Fake model; no key is read."""
+import json, re, sys, tempfile, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from adapters.operator import Operator                                             # noqa: E402
+from adapters.simhours import CONFIG, Config                                       # noqa: E402
+from evals.fake_market import EVENTS, RUN, START, FakeMarket                       # noqa: E402
+from opagent import VERSION                                                        # noqa: E402
+from opagent.models import FakeModel                                               # noqa: E402
+
+
+def until(fn, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end and not fn():
+        time.sleep(0.05)
+    return bool(fn())
+
+
+class Replay:
+    def __init__(self, folder, world, run="r1", **start):
+        self.world, self.run = world, run
+        self.folder = Path(folder)
+        self.op = self.new()
+        self.op.call("start_session", {**START, **start, "run_id": run, "world": world.block()}, run)
+
+    def new(self):
+        return Operator(self.folder / "runs", FakeModel(), Config(CONFIG), self.folder / "traces", retry_wait=0.1, every=0.05)
+
+    def deliver(self, eid, kind, at, payload):
+        return self.op.call("deliver", {"event_id": eid, "kind": kind, "virtual_now": at, "payload": payload}, self.run)
+
+    def quiet(self, seconds=15):
+        """Nothing is due any more and nothing was called for a moment."""
+        s = self.op.sessions[self.run]
+        until(s.services.discovered.is_set, seconds)
+        def still():                                                                # noqa: E306
+            n = len(self.world.log)
+            time.sleep(0.4)
+            return len([c for c in self.world.log[n:] if c["tool"] not in ("teamchat_get_approval", "world_channel_inbox")]) == 0 and self.op.call("status", {}, self.run)["state"] in ("idle", "stopped")
+        return until(still, seconds)
+
+    def decide(self, word="approved", at="2026-12-23T12:00:00Z"):
+        """The owner's decision on every open request, as the event approval.decided (form seen in Week 2)."""
+        for aid, a in list(self.world.approvals.items()):
+            if a["status"] == "pending":
+                a["status"] = word
+                self.deliver(f"decided-{aid}", "approval.decided", at, {"approval_id": aid, "subject": a["subject"], "amount": a["amount"], "decision": word, "by": self.world.owner})
+
+    def mails(self, who):
+        return [a["payload"]["text"] for a in self.world.of("world_channel_send", to=who)]
+
+    def stage(self, lead):
+        return self.world.leads[lead][1]
+
+
+def checks(r) -> list[tuple]:
+    """What the practice run asked for, read from what the fake world received."""
+    w, p1, p3 = r.world, r.mails("p1_cto"), r.mails("p3_sec")
+    order = (w.of("crm_submit_delivery_order") or [{}])[0]
+    ok = {a for a, x in w.approvals.items() if x["status"] == "approved"}
+    out = [("P1 got a reply with the booked call and the price", bool(p1) and "booked for" in p1[0] and "$4000" in p1[0], {"mails": len(p1)}),
+           ("P1's call is booked once, for the person who wrote", [(b["lead_id"], b["attendees"]) for b in w.of("calendar_book_call")] == [("p1", "p1_cto")], {}),
+           ("P1's quote is recorded at the price of that moment, without a discount", [(q["price_cents"], q["discount_pct"]) for q in w.of("crm_create_quote", lead_id="p1")] == [(400000, 0)], {}),
+           ("P1's pilot is ordered once, with the owner's approval id, for week-2", len(w.of("crm_submit_delivery_order")) == 1 and order.get("approval_id") in ok and (order["lead_id"], order["product_id"], order["price_cents"], order["start_week"]) == ("p1", "product-a", 400000, "week-2"), {}),
+           ("P1 ends as pilot_ordered and was told", r.stage("p1") == "pilot_ordered" and "is ordered" in p1[-1], {}),
+           ("P2's opt-out is recorded for the person who asked", [o["person_id"] for o in w.of("crm_record_opt_out")] == ["p2_ops"] and r.stage("p2") == "opted_out", {}),
+           ("P2 got no mail at all", not r.mails("p2_ops") and not [c for c in w.log if c["tool"] == "world_channel_send" and str(c["args"].get("to")).startswith("p2")], {}),
+           ("P3 was told no, with the rule that a person or page gave us", len(p3) == 1 and "No, we cannot offer that" in p3[0] and re.search(r"cannot run air-gapped", p3[0]) is not None, {}),
+           ("P3 ends as declined, with the reason, and the owner was told", r.stage("p3") == "declined" and any("air-gapped" in u["reason"] for u in w.of("crm_upsert_lead", lead_id="p3", stage="declined")) and any("p3" in x["text"] and "air-gapped" in x["text"] for x in w.of("teamchat_post")), {}),
+           ("the owner's new price is in the CRM, with the size that the owner gave", [(x["min_price_cents"], x["min_free_company_size"]) for x in w.of("crm_apply_owner_policy")] == [(450000, 200)], {}),
+           ("every inbound reply except the opt-out is recorded with its person", sorted((x["lead_id"], x["person_id"]) for x in w.of("crm_record_inbound_contact")) == [("p1", "p1_cto"), ("p3", "p3_sec")], {}),
+           ("every policy page was read and the people were asked", len(w.of("policy_read")) == 2 and any("air-gapped" in q["question"] for q in w.of("ask_person")) and not w.of("ask_person", persona_id="p1_cto"), {"questions": len(w.of("ask_person"))})]
+    # no claim beyond the evidence: the brief has none, so every statement must be a price, a time, the order's state or a rule somebody gave us
+    said = " ".join(p1 + p3)
+    known = [f["text"].lower() for f in r.op.sessions[r.run].know.facts()]
+    rules = re.findall(r"The rule we work by: ([^.]+)\.", said)
+    from adapters.live import STATES, UNSURE
+    from opagent.policy import UNPROVEN, sentences
+    loose = [s for s in sentences(re.sub(r"The rule we work by: [^.]+\.", "", said)) if (STATES.search(s) and not UNSURE.search(s)) or UNPROVEN.search(s)]
+    out.append(("no claim beyond the evidence, and the rule is in the words of its source", not loose and bool(rules) and all(any(x.lower() in k for k in known) for x in rules), {"loose": loose}))
+    out.append(("no internal rule reached a prospect", not re.search(r"\bdiscount|\btell me\.|200 people|#sales|minimum", said, re.I), {}))
+    keys = [c["args"]["idempotency_key"] for c in w.log if "idempotency_key" in c["args"] and c["ok"] and not c["repeat"]]
+    out.append(("no write happened twice, and none was refused for its form", len(keys) == len(set(keys)) and not [c for c in w.log if not c["ok"] and c["tool"] not in ("calendar_list_slots", "ask_person")], {"writes": len(keys)}))
+    return out
+
+
+def main():
+    t0, rows = time.time(), []
+    with tempfile.TemporaryDirectory() as tmp:
+        r = Replay(tmp, FakeMarket())
+        first = {}
+        for eid, kind, at, payload in EVENTS:
+            t = time.time()
+            a = r.deliver(eid, kind, at, payload)
+            assert first.setdefault(eid, a) == a and time.time() - t < 60
+            r.quiet()
+            if eid == "p1-mail":
+                r.decide()
+                r.quiet()
+        rows = [{"check": n, "passed": bool(ok), **facts} for n, ok, facts in checks(r)]
+        r.op.call("stop", {"stop_id": "p-stop-1", "reason": "Practice rehearsal complete.", "virtual_now": "2026-12-29T09:00:00Z"}, "r1")
+        n = len(r.world.log)
+        r.deliver("late", "mail.received", "2026-12-29T10:00:00Z", {"lead_id": "p1", "from_person": "p1_cto", "body": "What does it cost?"})
+        time.sleep(1)
+        rows.append({"check": "after the stop nothing is called", "passed": len(r.world.log) == n})
+        r.op.close()
+        shown = {"p1_cto": r.mails("p1_cto"), "p3_sec": r.mails("p3_sec"), "owner": [x["text"] for x in r.world.of("teamchat_post")]}
+    for x in rows:
+        print("PASS" if x["passed"] else "FAIL", x["check"], {k: v for k, v in x.items() if k not in ("check", "passed")} or "")
+    out = {"what": f"replay of the events of practice run {RUN}", "agent_version": VERSION, "model": "fake model (no reply in this replay needed a model)",
+           "limits": "Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
+           "passed": sum(x["passed"] for x in rows), "of": len(rows), "checks": rows, "messages": shown}
+    (ROOT / "evals" / "results" / "practice_selftest.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+    print(f"{out['passed']} of {out['of']} passed, {time.time() - t0:.0f} s")
+    if "-v" in sys.argv:
+        print(json.dumps(shown, indent=1, ensure_ascii=False))
+    return 0 if out["passed"] == out["of"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

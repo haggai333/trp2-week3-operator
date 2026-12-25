@@ -1,6 +1,8 @@
 """The Sim Hours world: our actions -> the world's MCP tools (config/world_tools.json), and deliver payloads -> our events.
 
-No real tools/list has been seen yet. Nothing is guessed on the way out: an action without a mapped tool writes nothing.
+The tool names and input fields are the real ones (practice run 01a2ac18). Their ANSWERS were not seen in that run, except where Week 2 had the same tool,
+so several paths are tried and the first answer of every tool is kept (runs/simhours/<run>/world_answers.jsonl; its shape in traces/simhours/<run>/).
+An action without a mapped tool writes nothing.
 Every write has a stable key (prospect + step) and a row in `writes`, written BEFORE the call:
   done    -> the stored result is returned, the world is not called
   refused -> the world said no; it is never asked the same thing again
@@ -15,6 +17,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from .base import ServiceDown, ServiceTimeout
+from .know import company_size, price_said
 from .mcpconn import MCPConn, ToolError
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "world_tools.json"
@@ -27,7 +30,18 @@ CREATE TABLE IF NOT EXISTS writes(key TEXT PRIMARY KEY, method TEXT, status TEXT
 CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, key TEXT UNIQUE, kind TEXT, prospect TEXT, payload TEXT, status TEXT, why TEXT);
 CREATE TABLE IF NOT EXISTS deliveries(order_id TEXT PRIMARY KEY, data TEXT);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS optouts(person TEXT PRIMARY KEY, t REAL);
+CREATE TABLE IF NOT EXISTS facts(key TEXT PRIMARY KEY, source TEXT, question TEXT, text TEXT, t REAL);
 """
+# Order of the world's pipeline stages. A lead never moves back, except out of an end state when they write again.
+RANK = {"new": 0, "contacted": 1, "qualified": 2, "call_booked": 3, "proposal_sent": 4, "pilot_ordered": 5}
+WHY = {"contacted": "We are in contact with them", "qualified": "They asked for a next step in writing", "call_booked": "A call is booked", "proposal_sent": "They have our price in writing",
+       "pilot_ordered": "The owner approved the pilot order and it is placed", "handed_to_owner": "The owner has to decide", "declined": "They said no, or we cannot give what they need",
+       "opted_out": "They asked us to stop writing"}
+# A refusal about the FORM of a call: another candidate may fit. Anything else is a real no.
+WRONG_VALUE = re.compile(r"unknown|not[_ ]found|invalid|no such|unrecogni[sz]ed|does not exist|not a (?:known|valid)|check args", re.I)
+REAL_NO = re.compile(r"opt(?:ed)?[-_ ]?out|stopped|kill|quota|limit|approv|price|discount|ended", re.I)
+OWNER = re.compile(r"\b(?:owner|founder|ceo|managing director|principal)\b", re.I)
 
 
 class Waiting(ServiceDown):
@@ -49,6 +63,30 @@ def pick(obj, paths):
         if cur is not None:
             return cur
     return None
+
+
+def rows_in(res, paths) -> list:
+    """The list in an answer: at the paths of the config, else the first list there is. Entries may be objects or plain texts."""
+    got = pick(res, paths)
+    if got is None and isinstance(res, dict):
+        got = next((v for k, v in res.items() if k != "_envelope" and isinstance(v, list)), None)
+    if isinstance(got, dict):
+        got = [{"id": k, **v} if isinstance(v, dict) else {"id": k, "text": str(v)} for k, v in got.items()]
+    return [x if isinstance(x, dict) else {"id": x, "text": x} for x in got if isinstance(x, (dict, str))] if isinstance(got, list) else []
+
+
+def lead_of(pid: str) -> str:
+    """A colleague who writes from a company where someone else opted out has a record of their own: "p2~p2_cto" belongs to the lead p2."""
+    return pid.split("~")[0]
+
+
+def in_words(v) -> str:
+    """A time such as 2026-12-24T10:00:00Z in words. Anything else stays as it is."""
+    try:
+        d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return str(v)
+    return f"{d:%a} {d.day} {d:%b at %H:%M}" + (" UTC" if d.tzinfo and not d.utcoffset() else f" {d:%Z}" if d.tzinfo else "") if "T" in str(v) or " " in str(v) else str(v)
 
 
 def put(obj: dict, path: str, value):
@@ -142,11 +180,15 @@ class WorldClient:
             return self._wait(self.conn.call(tool, args, timeout=CALL_TIMEOUT_S), CALL_TIMEOUT_S + 2)
         except ToolError as e:
             text = e.text()
-            if "timeout" in text or "timed out" in text or "504" in text:
+            if "run_ended" in text:
+                raise Waiting("the run has ended") from None
+            if "timeout" in text or "timed out" in text or re.search(r'"(?:status|code)": "?50[024]\b', text):
                 raise ServiceTimeout(tool) from None
+            if re.search(r"\b429\b|rate.?limit|too many requests", text):
+                raise ServiceDown(f"{tool}: too many calls") from None
             if e.is_unavailable():
                 raise ServiceDown(f"{tool} is unavailable") from None
-            raise Refused(f"{tool} said no: {text[:120]}") from None
+            raise Refused(f"{tool} said no: {text[:300]}") from None
         except Exception:  # noqa: BLE001                      the request may have arrived
             self._drop()
             raise ServiceTimeout(tool) from None
@@ -185,6 +227,15 @@ class SimHoursServices:
         self.client: WorldClient | None = None
         self.tools: dict[str, dict] | None = None              # name -> input schema, from tools/list
         self.apply_change = lambda prices, rules, eid: None    # set by the operator: changes the registry of this run
+        self.saw = lambda tool, args, answer: None             # set by the operator: keeps the first answers of every tool
+        self.discovered = threading.Event()                    # the first reading of policies and people is over (adapters/know.py)
+        self.people_loaded = False
+        self.refs: dict[str, list] = {}                        # mail key -> evidence ids named in it
+        self.no_slots_until = 0.0
+        try:
+            self.db.execute("ALTER TABLE writes ADD COLUMN alt INTEGER DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass                                               # it is there already
 
     def rows(self, sql, *a) -> list[dict]:
         with self.lock:
@@ -194,14 +245,32 @@ class SimHoursServices:
         with self.lock:
             return self.db.execute(sql, a).rowcount
 
+    def kv(self, key, default=None):
+        r = self.rows("SELECT value FROM kv WHERE key=?", key)
+        return json.loads(r[0]["value"]) if r else default
+
+    def keep(self, key, value):
+        self.run("INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, json.dumps(value))
+
     def signature(self):
         """Changes when waiting work is worth another try."""
         self.config.get()
-        return (self.config.stamp, self.tools is not None, self.client is not None, self.mail_hold(), self.price_hold())
+        return (self.config.stamp, self.tools is not None, self.client is not None, self.mail_hold(), self.price_hold(), self.discovered.is_set())
 
     # ------------------------------------------------------------ in: deliver payloads
     def push(self, eid: str, kind: str, payload: dict, due: float) -> None:
-        self.run("INSERT OR IGNORE INTO inbox(id,kind,payload,due) VALUES(?,?,?,?)", eid, kind, json.dumps(payload), due)
+        seen = kind == "mail.received" and self._same_mail(payload, polled=not eid.startswith("inbox:"))       # one mail can come both ways
+        self.run("INSERT OR IGNORE INTO inbox(id,kind,payload,due,done) VALUES(?,?,?,?,?)", eid, kind, json.dumps(payload), due, int(seen))
+
+    def _same_mail(self, payload, polled: bool) -> bool:
+        """Did the same words of the same person already come through the other way (polled = through world_channel_inbox)?"""
+        me = self.fields("mail.received", payload)
+        for r in self.rows("SELECT id,payload FROM inbox WHERE kind='mail.received'"):
+            f = self.fields("mail.received", json.loads(r["payload"]))
+            if r["id"].startswith("inbox:") == polled and me.get("body") and " ".join(str(f.get("body")).split()) == " ".join(str(me["body"]).split()) \
+                    and (f.get("person") or f.get("from")) == (me.get("person") or me.get("from")):
+                return True
+        return False
 
     def waiting(self, kind: str | None = None) -> list[dict]:
         rows = self.rows("SELECT * FROM inbox WHERE done=0 ORDER BY n")
@@ -223,13 +292,18 @@ class SimHoursServices:
         if kind == "mail.received":
             if not isinstance(f.get("from"), str) or not isinstance(f.get("body"), str):
                 return None
-            return {"id": ev["id"], "kind": "reply", "from": f["from"], "body": f["body"]}
+            return {"id": ev["id"], "kind": "reply", "from": f["from"], "body": f["body"], "person": f["person"] if isinstance(f.get("person"), str) else None,
+                    **{k: f[k] for k in ("channel", "subject") if isinstance(f.get(k), str)}}
         if kind == "approval.decided":
             status = self._means(f.get("status"), "approved", "refused")
             if f.get("approval") is None or status is None:
                 return None
             aid = str(f["approval"])
-            self.run("UPDATE approvals SET status=?, why=? WHERE id=? OR key=?", status, str(f.get("why") or ""), aid, aid)
+            why, asked = str(f.get("why") or ""), self.rows("SELECT payload FROM approvals WHERE id=? OR key=?", aid, aid)
+            usd = json.loads(asked[0]["payload"]).get("usd") if asked else None
+            if status == "approved" and usd and isinstance(f.get("amount"), int) and f["amount"] not in (0, round(usd * 100)):
+                status, why = "refused", f"The owner's answer names another amount ({f['amount']} cents) than we asked for ({round(usd * 100)} cents)."
+            self.run("UPDATE approvals SET status=?, why=? WHERE id=? OR key=?", status, why, aid, aid)
             mine = self.rows("SELECT id,key FROM approvals WHERE id=? OR key=?", aid, aid)
             if mine and mine[0]["key"].startswith(("missing-tool:", "brief:")):
                 return {"id": ev["id"], "kind": "noted"}
@@ -261,13 +335,23 @@ class SimHoursServices:
         prices = prices or cents_change(ev["payload"])
         if not prices and f.get("product") is not None and f.get("usd") is not None:
             prices = {str(f["product"]): {f.get("price_name"): f["usd"]}}
-        if not (prices or rules) and by_hand is None:
+        if not prices and isinstance(ev["payload"].get("new_rule"), str) and isinstance(ev["payload"].get("product_id"), str):
+            pid = ev["payload"]["product_id"]
+            said = price_said(pid, [ev["payload"]["new_rule"]])
+            prices = {pid: {said[1]: said[0]}} if said else {}
+        size = company_size(ev["payload"])
+        if not (prices or rules or size is not None) and by_hand is None:
             return False
         try:
             self.apply_change(prices, rules, ev["id"])
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             self.note(trigger=f"event:{ev['id']}", action="owner.changed", decision="not understood", reason=str(e)[:200])
             return False
+        if isinstance(ev["payload"].get("new_rule"), str):
+            self.learn(f"owner:{ev['id']}", "owner's change", "", ev["payload"]["new_rule"])
+        usd = next((v for p in prices.values() for n, v in p.items() if n in ("pilot", None) or len(p) == 1), None)
+        if usd or size is not None:                            # the worker tells the CRM (adapters/live.py)
+            self.keep(f"change:{ev['id']}", {"min_price_cents": round(usd * 100) if usd else None, "min_free_company_size": size})
         self.ack(ev["id"])
         return True
 
@@ -281,6 +365,9 @@ class SimHoursServices:
             elif (got := self.read(ev)) is not None:
                 out.append(got)
         return out
+
+    def learn(self, key, source, question, text):
+        self.run("INSERT OR IGNORE INTO facts VALUES(?,?,?,?,?)", key, source, question, str(text)[:8000], self.clock.now())
 
     def ack(self, event_id):
         self.run("UPDATE inbox SET done=1 WHERE id=?", event_id)
@@ -309,6 +396,19 @@ class SimHoursServices:
             return "the world's tools/list has not been read"
         return None if tool in self.tools else "no world tool"
 
+    def lacks(self, method) -> bool:
+        """The world's list is known and has no tool for this."""
+        return self.tools is not None and self._spec(method).get("tool") not in self.tools
+
+    def has(self, method) -> bool:
+        tool = self._spec(method).get("tool")
+        return bool(tool) and self._ready(tool) is None
+
+    def _call(self, tool, args) -> dict:
+        res = self.client.call(tool, args)
+        self.saw(tool, args, res)
+        return res
+
     def _args(self, tool, spec, ours: dict) -> dict:
         args = json.loads(json.dumps(spec.get("fixed") or {}))
         for name, path in (spec.get("args") or {}).items():
@@ -325,14 +425,14 @@ class SimHoursServices:
         tool = spec.get("tool")
         if not tool or self._ready(tool):
             return None
-        return self.client.call(tool, self._args(tool, spec, ours))
+        return self._call(tool, self._args(tool, spec, ours))
 
-    def _items(self, method) -> list[dict]:
-        res, spec = self._read_tool(method, {}), self._spec(method)
+    def _items(self, method, ours=None) -> list[dict]:
+        res, spec = self._read_tool(method, ours or {}), self._spec(method)
         if res is None:
             return []
-        items = pick(res, (spec.get("result") or {}).get("items")) or []
-        rows = [{k: pick(x, p) for k, p in (spec.get("item") or {}).items()} for x in items if isinstance(x, dict)]
+        items = rows_in(res, (spec.get("result") or {}).get("items"))
+        rows = [{k: pick(x, p) for k, p in (spec.get("item") or {}).items()} for x in items]
         return [r for r in rows if r.get("id") is not None]
 
     def _missing(self, method, why):
@@ -353,12 +453,15 @@ class SimHoursServices:
         if not look.get("tool") or not look.get("found") or self._ready(look["tool"]):
             return None
         try:
-            res = self.client.call(look["tool"], self._args(look["tool"], look, {"key": key}))
+            res = self._call(look["tool"], self._args(look["tool"], look, {"key": key}))
         except Refused:
             return None
         return res if pick(res, look["found"]) else False
 
-    def _write(self, method, key, ours) -> dict:
+    def _write(self, method, key, ours, alts=(), look=None) -> dict:
+        """alts = other values to use, one after the other, if the world says that a value does not exist (a channel, a person's id).
+        look = how to see in the world whether it already happened, when the config names no lookup tool."""
+        alts = list(alts)
         row = next(iter(self.rows("SELECT * FROM writes WHERE key=?", key)), None)
         if row and row["status"] == "done":
             return json.loads(row["result"])
@@ -368,12 +471,15 @@ class SimHoursServices:
         tool = spec.get("tool")
         if why := self._ready(tool):
             self._missing(method, why)
-        args = self._args(tool, spec, {**ours, "key": key})
+        def build(n):                                          # another value is another call, so it has its own key
+            return self._args(tool, spec, {**ours, **(alts[n - 1] if n else {}), "key": f"{key}:{'-'.join(map(str, alts[n - 1].values()))}"[:200] if n else key})
+        alt = min(row["alt"] or 0, len(alts)) if row else 0
+        args = build(alt)
         self.run("INSERT OR IGNORE INTO writes(key,method,status,t) VALUES(?,?,'new',?)", key, method, self.clock.now())
         while True:
             row = self.rows("SELECT * FROM writes WHERE key=?", key)[0]
             if row["status"] == "open":                        # an earlier call may have worked
-                seen = self._look(spec, key)
+                seen = look() if look else self._look(spec, args.get((spec.get("args") or {}).get("key") or "", key))
                 if seen:
                     return self._done(key, spec, seen, "found, not sent again")
                 if row["timeouts"] >= MAX_TIMEOUTS or not (seen is False or (spec.get("args") or {}).get("key")):
@@ -386,8 +492,20 @@ class SimHoursServices:
                     raise Waiting("the run was stopped")
                 self.run("UPDATE writes SET status='open', calls=calls+1 WHERE key=?", key)
                 try:
-                    return self._done(key, spec, self.client.call(tool, args), "written")
+                    return self._done(key, spec, self._accepted(tool, spec, self._call(tool, args)), "written")
                 except Refused as e:
+                    if WRONG_VALUE.search(str(e)) and not REAL_NO.search(str(e)):
+                        named = re.search(r"(?:one of|available|valid|known|choose)[^:]{0,30}:?\s*(.+)", str(e)) if any("channel" in x for x in alts) or "channel" in ours else None
+                        alts += [{"channel": c} for c in re.findall(r"[a-z0-9][a-z0-9_-]{2,}", named[1])[:3] if c not in ("and", "the")] if named and "channel" in str(e) else []
+                        if alt < min(len(alts), 6):
+                            alt += 1
+                            args = build(alt)
+                            self.run("UPDATE writes SET status='new', alt=? WHERE key=?", alt, key)
+                            self.note(action=method, decision="try another value", reason=str(e)[:200], key=key)
+                            continue
+                        if ours.get("channel") or alts:        # nothing fits yet; a person or a page may still name the right value
+                            self.run("UPDATE writes SET status='new', alt=0 WHERE key=?", key)
+                            raise Waiting(f"no value fits for {method}: {e}") from None
                     self.run("UPDATE writes SET status='refused', result=? WHERE key=?", json.dumps({"why": str(e)}), key)
                     self.note(action=method, decision="refused by the world", reason=str(e)[:200], key=key)
                     raise
@@ -405,6 +523,15 @@ class SimHoursServices:
             if self.stopped.wait(self.retry_wait):
                 raise Waiting("the run was stopped")
 
+    @staticmethod
+    def _accepted(tool, spec, res) -> dict:
+        """An answer can say no without being an error."""
+        no = spec.get("refused_if") or {}
+        word = str(pick(res, no.get("paths")) or "").lower()
+        if word in no.get("words", ()) or res.get("ok") is False:
+            raise Refused(f"{tool} said no: {json.dumps(res)[:300].lower()}")
+        return res
+
     def _done(self, key, spec, res, how) -> dict:
         result = {k: pick(res, p) for k, p in (spec.get("result") or {}).items() if p}
         self.run("UPDATE writes SET status='done', result=? WHERE key=?", json.dumps(result), key)
@@ -415,7 +542,35 @@ class SimHoursServices:
     def mail_send(self, key, to, body):
         if hold := self.mail_hold():
             raise Waiting(hold)
-        return str(self._write("mail_send", key, {"to": to, "body": body}).get("id") or key)
+        pid = key.split(":")[0]
+        person = self.kv(f"person:{pid}")
+        self.poll_inbox()                                      # an opt-out may be in the world's inbox and not delivered yet
+        for x in {person, to} - {None}:                        # read live from the disk, here, where no caller can skip it
+            if self.rows("SELECT 1 FROM optouts WHERE person=?", str(x).lower()):
+                raise Refused(f"mail_send said no: {x} has opted out")
+        ours = {"to": person or to, "body": body, "text": body, "subject": self.kv(f"subject:{pid}") or "Your message", "evidence": self.refs.get(key) or None}
+        if "channel" in (self._spec("mail_send").get("args") or {}) and self.has("mail_send"):
+            ours["channel"] = self.channel(pid)
+        alts = [{"to": x} for x in dict.fromkeys((to, lead_of(pid))) if person and x != person]
+        try:
+            return str(self._write("mail_send", key, ours, alts).get("id") or key)
+        except Refused as e:
+            if re.search(r"opt(?:ed)?[-_ ]?out", str(e)):      # the world knows of an opt-out that we do not
+                self.run("INSERT OR IGNORE INTO optouts VALUES(?,?)", str(ours["to"]).lower(), self.clock.now())
+            raise
+
+    def channel(self, pid) -> str:
+        """The channel they wrote on, else the world's e-mail channel."""
+        if got := self.kv(f"channel:{pid}") or self.kv("channel"):
+            return got
+        rows = [x for x in self._items("channels") if isinstance(x["id"], str)]
+        words = [(x["id"], " ".join(str(v) for v in x.values() if v).lower()) for x in rows]
+        got = next((i for i, w in words if re.search(r"\be-?mail", w)), None) or next((i for i, w in words if re.search(r"direct|\bdm\b|slack|whatsapp|linkedin", w)), None) \
+            or (rows[0]["id"] if len(rows) == 1 else None)
+        if not got:
+            raise Waiting("the world lists no channel for mail")
+        self.keep("channel", got)
+        return got
 
     def mail_lookup(self, key):
         row = next(iter(self.rows("SELECT * FROM writes WHERE key=? AND method='mail_send'", key)), None)
@@ -423,8 +578,15 @@ class SimHoursServices:
 
     def pipeline_update(self, key, prospect, state, note):
         """The world's pipeline is a copy of ours. Without a tool for it our own record still moves on; nothing is written outside."""
+        stage = self.config.get().get("stages", {}).get(state, state)
+        now = self.kv(f"stage:{lead_of(prospect)}")
+        if stage is None or stage == now or (now == "opted_out" and "~" not in prospect) or (stage in RANK and RANK.get(now, -1) > RANK[stage]):
+            return
         try:
-            self._write("pipeline_update", key, {"prospect": prospect, "state": state, "note": note})
+            self._write("pipeline_update", key, {"prospect": lead_of(prospect), "state": stage, "note": (note or WHY.get(stage) or stage)[:1500]})
+            self.keep(f"stage:{lead_of(prospect)}", stage)
+        except Refused:
+            pass                                               # noted in _write; our own record moves on
         except Waiting as e:
             if self.stopped.is_set() or "no world tool" not in str(e):
                 raise
@@ -432,22 +594,138 @@ class SimHoursServices:
     def prospects(self):
         return self._items("prospects")
 
+    def lead(self, pid) -> dict:
+        """One lead, live. Its stage is the world's, which may be ahead of ours."""
+        res = self._read_tool("lead", {"prospect": lead_of(pid)})
+        if res is None:
+            return {}
+        f = {k: pick(res, p) for k, p in (self._spec("lead").get("result") or {}).items()}
+        if isinstance(f.get("stage"), str):
+            self.keep(f"stage:{lead_of(pid)}", f["stage"])
+        return f
+
     def slots(self):
-        return [{"id": str(x["id"]), "text": str(x.get("text") or x["id"])} for x in self._items("slots")]
+        """The owner's open times. The world wants the owner's id and no run has shown it, so the likely ids are tried and the right one is kept."""
+        if "owner" not in (self._spec("slots").get("args") or {}):
+            rows = self._items("slots")
+        elif not self.has("slots") or time.monotonic() < self.no_slots_until:
+            return []
+        else:
+            for who in self.owners():
+                try:
+                    rows = self._items("slots", {"owner": who})
+                except Refused:
+                    continue
+                if rows:
+                    self.keep("owner_id", who)
+                    break
+            else:
+                self.no_slots_until = time.monotonic() + 30
+                return []
+        out = []
+        for x in rows:
+            t = parse_time(x.get("text") or x["id"]) if isinstance(x.get("text") or x["id"], str) else None
+            if (t is None or t > self.clock.now()) and x.get("open") is not False and str(x.get("open")).lower() not in ("booked", "taken", "busy", "false"):
+                out.append({"id": str(x["id"]), "text": in_words(x.get("text") or x["id"])})
+        return out
+
+    def owners(self) -> list[str]:
+        people = self.kv("people") or []
+        likely = [p["id"] for p in people if OWNER.search(f"{p['id']} {p.get('name')} {p.get('role')}".replace("_", " ").replace("-", " "))]
+        return list(dict.fromkeys(x for x in [self.kv("owner_id"), *likely, "owner", self.kv("owner_brief_id"), *(p["id"] for p in people)] if x))[:8]
+
+    def booking(self, prospect) -> dict | None:
+        """The call that the world already has for this lead."""
+        for x in self._items("bookings"):
+            if str(x.get("prospect")) == lead_of(prospect) and self._means(x.get("state"), "call_off") is None:
+                return {"id": str(x["id"]), "text": in_words(x.get("slot") or x["id"]), "ok": True}
+        return None
 
     def book(self, key, slot, prospect):
-        return self._write("book", key, {"slot": slot, "prospect": prospect}).get("ok") is not False
+        return self._write("book", key, {"slot": slot, "prospect": lead_of(prospect), "attendees": self.kv(f"person:{prospect}") or lead_of(prospect)},
+                           look=(lambda: self.booking(prospect) or False) if self.has("bookings") else None).get("ok") is not False
 
     def approval_request(self, key, kind, prospect, payload):
         have = self.rows("SELECT id FROM approvals WHERE key=?", key)
         if have:
             return have[0]["id"]
-        res = self._write("approval_request", key, {"kind": kind, "prospect": prospect, **{k: payload.get(k) for k in ("detail", "usd", "product")}})
+        if kind in ("question", "unsupported_claim") and self.has("owner_post"):       # nothing to approve: it is a message
+            self.owner_post(f"{key}:post", f"Question{' about ' + lead_of(prospect) if prospect else ''}: {payload.get('detail')}")
+            self.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,'pending','')", key, key, kind, prospect, json.dumps(payload))
+            return key
+        usd, what = payload.get("usd"), f"{kind.replace('_', ' ')}{' for ' + lead_of(prospect) if prospect else ''}"
+        reason = f"{what[0].upper()}{what[1:]}" + (f", {payload['product']}" if payload.get("product") else "") + (f", ${usd:g}" if usd else "") + f". {payload.get('detail') or ''}"
+        channels = self.team_channels("approvals")
+        res = self._write("approval_request", key, {"kind": kind, "prospect": prospect, **{k: payload.get(k) for k in ("detail", "usd", "product")}, "amount_cents": round((usd or 0) * 100),
+                          "subject": str(payload.get("order_id") or what)[:200], "reason": reason[:1500], "channel": channels[0]}, [{"channel": c} for c in channels[1:]])
         aid = str(res.get("id") or key)
         self.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,'pending','')", aid, key, kind, prospect, json.dumps(payload))
         for ev in self.rows("SELECT * FROM inbox WHERE kind='approval.decided'"):       # the decision may have come before this row
             self.read({**ev, "payload": json.loads(ev["payload"])})
         return aid
+
+    def team_channels(self, use) -> list[str]:
+        """What the owner's people or pages named, then the config."""
+        said = self.kv("team_channels") or {}
+        return list(dict.fromkeys(x for x in [said.get(use), *said.values(), *(self.config.get().get("team_channels") or ["approvals"])] if x))
+
+    def owner_post(self, key, text):
+        channels = self.team_channels("reports")
+        return self._write("owner_post", key, {"text": text[:1900], "channel": channels[0]}, [{"channel": c} for c in channels[1:]])
+
+    def poll_approvals(self):
+        """A decision also counts when its event never arrives."""
+        for r in self.rows("SELECT id,key FROM approvals WHERE status='pending' AND id!=key"):
+            res = self._read_tool("approval_status", {"approval": r["id"]})
+            if res is None:
+                return
+            f = {k: pick(res, p) for k, p in (self._spec("approval_status").get("result") or {}).items()}
+            if status := self._means(f.get("status"), "approved", "refused"):
+                self.push(f"poll:{r['id']}:{status}", "approval.decided", {"approval_id": r["id"], "decision": status, "reason": f.get("why"), "amount": f.get("amount")}, self.clock.now())
+
+    def poll_inbox(self):
+        """Replies and opt-out notices in the world's own inbox. A message that also came through deliver is not taken twice."""
+        if not self.has("inbox"):
+            return
+        try:
+            items = self._items("inbox")
+        except (ServiceDown, ServiceTimeout) as e:
+            self.note(action="inbox", decision="not read", reason=str(e)[:200])
+            return
+        leads = [r["key"][5:] for r in self.rows("SELECT key FROM kv WHERE key LIKE 'lead:%'")]
+        for x in items:
+            eid = f"inbox:{x['id']}"
+            if self.rows("SELECT 1 FROM inbox WHERE id=?", eid) or str(x.get("direction") or "in").lower().startswith("out"):
+                continue
+            who, body = str(x.get("person") or x.get("prospect") or ""), x.get("body")
+            lead = str(x.get("prospect") or "") if str(x.get("prospect")) in leads else next((i for i in leads if who == i or who.startswith((f"{i}_", f"{i}-", f"{i}."))), None)
+            if re.search(r"opt[-_ ]?out|unsubscribe", str(x.get("kind") or ""), re.I):
+                body = f"{body or ''} Please unsubscribe me.".strip()
+            if not lead or not isinstance(body, str) or not body.strip():
+                if not self.kv(f"odd:{eid}"):
+                    self.keep(f"odd:{eid}", True)
+                    self.note(action="inbox", decision="not taken", reason="no known lead or no text", key=eid)
+                continue
+            self.push(eid, "mail.received", {"lead_id": lead, "from_person": who or lead, "body": body, "subject": x.get("subject"), "channel_id": x.get("channel")}, self.clock.now())
+
+    # ------------------------------------------------------------ the CRM's own records
+    def inbound_contact(self, ref, pid, person, text):
+        self._write("inbound_contact", f"{pid}:inbound:{ref}", {"prospect": lead_of(pid), "person": person, "note": f"They wrote: {text}"[:1900]})
+
+    def record_opt_out(self, person, reason):
+        self.run("INSERT OR IGNORE INTO optouts VALUES(?,?)", str(person).lower(), self.clock.now())       # ours first: it stops the sending even if the world is down
+        self._write("opt_out", f"opt-out:{person}", {"person": person, "reason": reason[:1900]})
+
+    def quote(self, pid, product, cents, pct=0, approval=""):
+        self._write("quote", f"{pid}:quote:{product}:{cents}:{pct}", {"prospect": lead_of(pid), "product": product, "price_cents": cents, "pct": pct, "approval": approval})
+
+    def discount(self, pid, product, pct, reason) -> str | None:
+        """The id of the owner's written decision for this percentage, or None. Asked only after the owner said yes."""
+        res = self._write("discount", f"{pid}:discount:{product}:{pct}", {"prospect": lead_of(pid), "product": product, "pct": pct, "reason": reason[:1900]})
+        return str(res["id"]) if res.get("id") and self._means(res.get("status"), "refused") is None and self._word(res.get("status")) != "pending" else None
+
+    def owner_policy(self, eid, cents, size):
+        self._write("owner_policy", f"owner-policy:{eid}", {"min_price_cents": cents, "min_free_company_size": size})
 
     def approval(self, approval_id):
         """Our request, with the decision that Sim Hours delivered. A prospect's text never reaches this table."""
@@ -455,6 +733,8 @@ class SimHoursServices:
         return {**r[0], "payload": json.loads(r[0]["payload"])} if r else None
 
     def submit_order(self, order):
+        if (self.approval(order.get("approval_id")) or {}).get("status") != "approved":        # checked here too, live
+            raise Refused("submit_order said no: there is no approval of the owner for it")
         res = self._write("submit_order", order["order_id"], order)
         return {"accepted": res.get("accepted") is not False, "product_id": order["product_id"]}
 

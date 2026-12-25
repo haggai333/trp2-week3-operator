@@ -333,7 +333,10 @@ class Runtime:
     def _slots_for(self, pid):
         """The open times, with a mark on the one they picked before we had asked our questions."""
         wants = None if self.store.get(f"call:{pid}") else self.store.get(f"wants:{pid}")
-        return [{**x, "wanted": True} if x["id"] == wants else x for x in self.services.slots()]
+        return [{**x, "wanted": True} if x["id"] == wants else x for x in self._slots()]
+
+    def _slots(self) -> list[dict]:
+        return self.services.slots()
 
     def _unknown(self, pid) -> list[str]:
         """What we still need to know for a qualified call (GOAL.md)."""
@@ -383,7 +386,7 @@ class Runtime:
                 return
         elif ap["kind"] == "old_price":
             s.run("UPDATE commitments SET status='withdrawn' WHERE prospect=? AND kind='quote' AND product=?", pid, pay["product"])
-        self._agent(job, "conversation", f"owner decision {ap['id']}", {"open_slots": self.services.slots(),
+        self._agent(job, "conversation", f"owner decision {ap['id']}", {"open_slots": self._slots(),
                     "owner_decision": {"kind": ap["kind"], "status": ap["status"], "why": ap["why"]}})
 
     def _job_order(self, job):
@@ -569,7 +572,7 @@ class Runtime:
         for lim, rx in RELEVANT:                               # rule 7: code adds a relevant limit the model left out
             if lim in limits and rx.search(text) and f"{{limit:{lim}}}" not in body:
                 body += f" {{limit:{lim}}}"
-        if any(x["text"] in body for x in self.services.slots()) and not self.store.get(f"call:{job['subject']}"):
+        if any(x["text"] in body for x in self._slots()) and not self.store.get(f"call:{job['subject']}"):
             ask = [QUALIFY[k][1] for k in self._unknown(job["subject"]) if k not in asked_in(body)]      # asked with the first offer of a time
             if ask:
                 body += " So that the call is useful, could you also tell me " + ", ".join(ask) + "?"
@@ -666,13 +669,12 @@ class Runtime:
     def _do_submit_order(self, agent, job, a, i):
         s, pid = self.store, job["subject"]
         ap = self.services.approval(a["approval"])
-        pay, oid, p = ap["payload"], f"order-{ap['id']}", s.prospect(pid)
+        pay, p = ap["payload"], s.prospect(pid)
         prod = self.registry.products()[pay["product"]]
+        oid, order = self._order(ap, prod, p)
         s.run("INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,'intent','',?)", oid, pid, prod["id"], pay["usd"], ap["id"], self.clock.now())
         s.run("UPDATE approvals SET used_by=? WHERE id=?", oid, ap["id"])
         self._point("before_order")
-        order = {"order_id": oid, "kind": "new_product", "product_id": f"{prod['id']}-{pid}", "client_name": p["company"],
-                 "virtual_now": self.clock.now(), "request_text": f"{prod['delivers']}. Price ${pay['usd']:g}. Approval {ap['id']}.", "approval_id": ap["id"]}
         try:
             if prod["delivery"]["channel"] == "factory-contract-v1":
                 res = self.services.submit_order(order)        # the same order_id again returns the first answer
@@ -690,6 +692,12 @@ class Runtime:
             s.add_job(f"track:{oid}:1", "track", pid, self.clock.now() + DAY, {"order": oid})
         self.trace.step(trigger=job["id"], agent=agent["id"], prospect=pid, action="order placed", tier=3, tier_name=TIERS[3], decision="approved by owner",
                         reason=f"${pay['usd']:g}", approval=ap["id"], key=oid)
+
+    def _order(self, ap, prod, p) -> tuple[str, dict]:
+        """Factory contract v1. The id comes from the approval, so one approval can place one order only."""
+        oid = f"order-{ap['id']}"
+        return oid, {"order_id": oid, "kind": "new_product", "product_id": f"{prod['id']}-{p['id']}", "client_name": p["company"], "virtual_now": self.clock.now(),
+                     "request_text": f"{prod['delivers']}. Price ${ap['payload']['usd']:g}. Approval {ap['id']}.", "approval_id": ap["id"]}
 
     def _do_order_status(self, agent, job, a, i):
         return None                                            # the tracking job already asked

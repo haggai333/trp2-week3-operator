@@ -235,6 +235,11 @@ class Brief:
         return {"products": sorted(self.products), "rules": self.rules, "facts": self.facts, "questions": self.questions}
 
 
+def product_ids(args: dict, manual: dict | None = None) -> list[str]:
+    """Every product that the brief names, also one without a price."""
+    return list(Brief(args, manual).names)
+
+
 def load(args: dict, registry, manual: dict | None = None) -> dict:
     """First load of a run: replaces everything in its registry that belongs to an owner. An entry that fails its schema is left out and asked about."""
     b = Brief(args, manual)
@@ -267,7 +272,8 @@ def fill(args: dict, registry, manual: dict, before: dict) -> dict:
     if rules:
         registry.change(rules=rules)
     asked = {k: q for k, q in b.questions.items() if k in before["questions"] or k.split(":")[0] in b.products}
-    return {**b.report(), "products": sorted(registry.products()), "rules": registry.owner()["rules"], "questions": asked}
+    asked |= {k: q for k, q in before["questions"].items() if k.endswith("from a page")}
+    return {**b.report(), "products": sorted(registry.products()), "rules": registry.owner()["rules"], "questions": asked, **({"requirements": before["requirements"]} if "requirements" in before else {})}
 
 
 def save(path, report):

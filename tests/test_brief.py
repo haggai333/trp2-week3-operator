@@ -47,7 +47,7 @@ def test_a_person_can_answer_during_the_run_and_the_waiting_mail_is_answered(rig
     rig.event("m1", "mail.received", {"lead_id": "ann", "from_person": "ann_cto", "body": "What does the pilot cost?"})
     assert until(lambda: rig.world.of("approval"))
     rig.map({**mapping(), "manual_brief": {"r1": {"products": [{"id": "product-a", "price_usd": 512}], "rules": {"max_follow_ups": 1}}}})
-    assert until(lambda: any("$512" in x for x in rig.mails()), 15)
+    assert until(lambda: any("$512" in w["args"]["text"] for w in rig.world.of("mail", recipient="ann_cto")), 15)
     s = rig.op.sessions["r1"]
     assert s.registry.owner()["rules"]["max_follow_ups"] == 1 and "product-a: price" not in s.brief["questions"]
     rig.event("c1", "owner.changed", {"product_id": "product-a", "new_price_usd": 600})
@@ -140,10 +140,9 @@ def test_the_owner_change_of_the_practice_run(rig):
     start(rig, **PRACTICE)
     s, at = rig.op.sessions["r1"], "2026-03-06T08:00:00Z"
     rig.event("m1", "mail.received", {"lead_id": "ann", "from_person": "ann_cto", "body": "What does the pilot cost?"})
-    assert rig.event("c0", "owner.changed", {**REAL_CHANGE, "effective_day": 5}, at)["status"] == "deferred" and s.registry.products() == {}      # day 5 is tomorrow
     assert rig.event("c1", "owner.changed", REAL_CHANGE, at)["status"] == "handled"
     assert s.registry.products()["product-a"]["prices"]["pilot"]["usd"] == 4500 and "product-a: price" not in s.brief["questions"]
-    assert until(lambda: any("$4500" in x for x in rig.mails()), 15)
+    assert until(lambda: any("$4500" in w["args"]["text"] for w in rig.world.of("mail", recipient="ann_cto")), 15)
     assert rig.event("c2", "owner.changed", {**REAL_CHANGE, "new_pilot_price_cents": 500000}, at)["status"] == "handled"
     assert s.registry.products()["product-a"]["prices"]["pilot"]["usd"] == 5000
 

@@ -8,7 +8,7 @@ A contract check uses a world address that is not a URL ("check-mcp_url"). Such 
 so that a check, and its stop, never touches a real run."""
 from __future__ import annotations
 
-import hashlib, json, re, shutil, sqlite3, threading, time
+import contextlib, hashlib, json, re, shutil, sqlite3, threading, time
 from pathlib import Path
 
 from opagent import VERSION
@@ -20,11 +20,14 @@ from opagent.trace import Trace
 from . import brief
 from .base import ServiceDown, ServiceTimeout
 from .redact import add_secret, jsonl, redact, shape
+from .know import Know
+from .live import LiveRuntime
 from .simhours import Config, SimHoursServices, VirtualClock, WorldClient, parse_time
 
 NAME = "haggai-operator"
 REPO = "https://github.com/haggai333/trp2-week3-operator"
 KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated"}
+DISCOVERY_WAIT_S = 90      # replies wait at most this long for the policies and the people; opt-outs do not wait
 STOP_WAIT_S = 10            # stop() waits this long for a write that is already on its way (the contract allows 15 s)
 _OBJ = {"type": "object"}
 _S = {"type": "string"}
@@ -49,7 +52,11 @@ class LiveRun(Local):
         self.dir, self.registry, self.clock, self.model = session.dir, Registry(session.dir / "registries"), session.clock, model
         self.sandbox, self.trace = session.services, session.trace
         self.start()
-        self.rt.plan_hour = 0            # Sim Hours decides when a day begins; the first event of a day may carry any hour
+
+    def start(self, crash_at=None):
+        self.store = Store(self.dir / "agent.db")
+        self.rt = LiveRuntime(self.store, self.sandbox, self.registry, self.model, self.clock, self.trace, crash_at, plan_hour=0)      # Sim Hours decides when a day begins
+        return self.rt
 
 
 class Session:
@@ -63,7 +70,10 @@ class Session:
         self.clock = VirtualClock()
         self.trace = Trace(self.dir / "trace.jsonl", self.clock, "sim", VERSION)
         self.services = SimHoursServices(self.dir / "services.db", self.clock, op.config, self.note, op.retry_wait)
-        self.services.apply_change = self.apply_change
+        self.services.apply_change, self.services.saw = self.apply_change, self._saw
+        self.seen_answers: dict[str, int] = {}
+        self.know: Know | None = None
+        self.learned, self.new_questions = 0, False
         self.clock.set(next((float(r["value"]) for r in self.services.rows("SELECT value FROM kv WHERE key='virtual_now'")), None))
         self.wake, self.closing, self.ready = threading.Event(), threading.Event(), threading.Event()
         self.worker: threading.Thread | None = None
@@ -88,12 +98,14 @@ class Session:
             self.services.run("INSERT INTO kv VALUES('virtual_now',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", str(self.clock.now()))
         return t
 
-    def day_start(self, day) -> float:
-        """effective_day counts from the first day of the run: day 4 of a run that began on 22 Dec at 09:00 is 26 Dec at 09:00."""
-        if not isinstance(day, int) or isinstance(day, bool):
-            return 0
-        t0 = parse_time(json.loads((self.dir / "start.json").read_text()).get("virtual_now"))
-        return 0 if t0 is None else t0 + day * 86400
+    def _saw(self, tool, args, answer):
+        """The first answers of every tool: complete in runs/ (not committed), their shape in traces/. No run has shown most of them yet."""
+        n = self.seen_answers[tool] = self.seen_answers.get(tool, 0) + 1
+        if n > 40:
+            return
+        jsonl(self.dir / "world_answers.jsonl", {"tool": tool, "args": args, "answer": answer})
+        if n == 1:
+            self.op.save_shape(self.op.traces / self.dir.name / "answer_shapes.json", tool, answer)
 
     def apply_change(self, prices, rules, eid):
         for pid in [p for p in prices if self.brief is not None and p not in self.registry.products() and f"{p}: price" in self.brief["questions"]]:      # the owner names a price that the brief left open
@@ -106,6 +118,9 @@ class Session:
             brief.save(self.dir / "brief.json", report)
             prices = {p: v for p, v in prices.items() if p != pid}
             self.note(trigger=f"event:{eid}", action="owner.changed", decision="applied", reason=f"{pid} now has a price from the owner")
+        for pid, new in prices.items():                        # "pilot price" and "price" are the same thing if the product has only one
+            have = (self.registry.products().get(pid) or {}).get("prices", {})
+            prices = {**prices, pid: {(None if len(have) == 1 and n in ("pilot", "price") else n): usd for n, usd in new.items()}}
         self.registry.change(prices, rules)
         self.note(trigger=f"event:{eid}", action="owner.changed", decision="applied", reason="in the registry of this run", change={"prices": prices, "rules": rules})
 
@@ -138,14 +153,44 @@ class Session:
                 self.note(trigger="brief", action="answers entered by a person", decision="applied", reason=f"{len(self.brief['questions'])} questions left", products=self.brief["products"])
             except ValueError as e:
                 self.note(trigger="brief", action="answers entered by a person", decision="not usable", reason=str(e)[:200])
+        if not self.services.discovered.is_set():              # the people may answer some of them first
+            return
         for field, question in self.brief["questions"].items():
             if not w.store.get(f"asked:{field}"):
                 w.store.put(f"asked:{field}", True)
                 w.store.tell_owner(self.clock.now(), "question about the brief", None, question)
+            if not self.services.lacks("owner_post"):          # they go to the team chat together (adapters/live.py)
+                continue
             try:
                 self.services.approval_request(f"brief:{field}", "question", None, {"detail": question[:500]})
             except (ServiceDown, ServiceTimeout):
                 pass                                           # stays in the owner's log; tried again with the next change or minute
+
+    def store_question(self, field, question):
+        self.brief = {**self.brief, "questions": {**self.brief["questions"], field: question}}
+
+    def _learn(self):
+        """New facts: a price that was open, and limits that the prospects may hear, go into this run's registry with their source."""
+        n = len(self.know.facts())
+        if n == self.learned or self.brief is None or not self.services.discovered.is_set():        # a page may say one thing and the owner another: hear all first
+            return
+        self.services.keep("team_channels", self.know.channels())
+        self.learned, limits, products = n, self.know.limits(), []
+        for pid in self.know.products:
+            if pid not in self.registry.products() and (got := self.know.price(pid)):
+                products.append({"id": pid, "name": pid.replace("-", " ").replace("_", " ").title(), "prices": {got[1] or "price": {"usd": got[0], "for": "one pilot" if got[1] else pid}}})
+                if got[2].startswith("policy:"):               # pages can be out of date, and no person named a price
+                    self.store_question(f"{pid}: price from a page", f"I use ${got[0]:g} for {pid}. It comes only from the page {got[2][7:]}. Is it still right?")
+                self.note(trigger="discovery", action="price", decision="applied", reason=f"{pid}: ${got[0]:g}, source {got[2]}")
+        if products:
+            manual = self._manual()
+            mine = manual.get("products") if isinstance(manual.get("products"), list) else []
+            self.brief = brief.fill(json.loads((self.dir / "start.json").read_text()), self.registry, {**manual, "products": mine + products}, self.brief)
+            self.new_questions = True
+        for pid in self.registry.products():
+            self.registry.add_limits(pid, [x["text"] for x in limits])
+        self.brief = {**self.brief, "requirements": [{"text": x["text"], "source": x["source"], "said": x["raw"]} for x in limits]}
+        brief.save(self.dir / "brief.json", self.brief)
 
     # ------------------------------------------------------------ the worker: the only thread that runs the agent
     def start_worker(self):
@@ -156,6 +201,12 @@ class Session:
     def _work(self):
         w = LiveRun(self, self.op.model)
         sv, seen, next_try, next_resume, next_people = self.services, None, 0.0, 0.0, None
+        begun, next_poll = None, 0.0
+        if self.brief is not None:
+            start = json.loads((self.dir / "start.json").read_text())
+            sv.keep("run_start", parse_time(start.get("virtual_now")) or self.clock.now())
+            sv.keep("owner_brief_id", start.get("owner_brief_id"))
+            self.know = w.rt.know = Know(sv, brief.product_ids(start, self._manual()), self.note)
         self.ready.set()
         while not self.closing.is_set():
             if not sv.stopped.is_set() and self.can_work():     # without a token nothing could be written, so no model is paid either
@@ -173,7 +224,26 @@ class Session:
                         seen, next_resume = sig, time.monotonic() + 60
                     if next_people is not None and time.monotonic() >= next_people:
                         next_people = None if self._load_prospects(w) else time.monotonic() + 5
-                    w.rt.tick()
+                    if sv.tools is not None and next_people is None and begun is None:
+                        begun = time.monotonic()
+                        if self.know and any(sv.has(m) for m in ("view", "policies", "ask")):
+                            threading.Thread(target=self.know.discover, daemon=True, name="discovery").start()
+                        else:
+                            sv.discovered.set()
+                    if self.know:
+                        self._learn()
+                        if self.new_questions:
+                            self.new_questions = False
+                            self._brief_step(w)
+                    if time.monotonic() >= next_poll and sv.people_loaded:
+                        next_poll = time.monotonic() + 10
+                        sv.poll_inbox()
+                        with contextlib.suppress(ServiceDown, ServiceTimeout):
+                            sv.poll_approvals()
+                    if sv.discovered.is_set() or (begun and time.monotonic() - begun > DISCOVERY_WAIT_S):
+                        w.rt.tick()
+                    else:                                      # opt-outs take effect at once; answers wait for what we may say
+                        w.rt.ingest()
                     self.last_error = None
                 except Exception as e:  # noqa: BLE001         one bad tick must not end the run; status and the trace show it
                     if self.last_error != type(e).__name__:
@@ -208,13 +278,22 @@ class Session:
         new = 0
         for p in people:
             pid = str(p["id"])
+            self.services.keep(f"lead:{pid}", str(p.get("company") or ""))
+            if isinstance(p.get("stage"), str) and self.services.kv(f"stage:{pid}") is None:
+                self.services.keep(f"stage:{pid}", p["stage"])
             if w.store.prospect(pid):                          # also a person we were asked to forget: they are not filled in again
                 continue
             new += 1
             addresses = p.get("address") if isinstance(p.get("address"), list) else [p.get("address")]
             w.add(pid, *(str(p.get(k) or "") for k in ("company", "name", "role", "page")), [str(a) for a in addresses if a] + [pid])
+            if p.get("stage") == "opted_out":                  # from before this run
+                w.store.opt_out(pid, self.clock.now())
+                w.store.set_state(pid, "opted_out", self.clock.now())
+            elif p.get("stage") in ("declined", "closed_lost"):
+                w.store.set_state(pid, "declined", self.clock.now())
         if new:
             self.note(action="read prospects", decision="stored", reason=f"{new} prospects")
+        self.services.people_loaded = True
         return True
 
     # ------------------------------------------------------------ read from the contract's threads
@@ -286,7 +365,7 @@ class Operator:
         self.db.executescript("""PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS answers(tool TEXT, key TEXT, answer TEXT, t REAL, PRIMARY KEY(tool,key));
             CREATE TABLE IF NOT EXISTS runs(n INTEGER PRIMARY KEY, run_id TEXT UNIQUE, probe INTEGER);""")
-        self.lock, self.dblock = threading.RLock(), threading.Lock()
+        self.lock, self.dblock, self.shape_lock = threading.RLock(), threading.Lock(), threading.Lock()
         self.sessions: dict[str, Session] = {}
         self.latest: str | None = None
         self.shapes_seen: set[tuple] = set()
@@ -347,11 +426,14 @@ class Operator:
         self.shapes_seen.add((run_id, name))
         s = self.sessions.get(run_id)
         out = self.traces / s.dir.name if s and not s.probe else self.folder / "checks"
-        out.mkdir(parents=True, exist_ok=True)
-        f = out / "shapes.json"
-        have = json.loads(f.read_text()) if f.exists() else {}
-        if name not in have:
-            f.write_text(json.dumps({**have, name: shape(payload)}, indent=1) + "\n")
+        self.save_shape(out / "shapes.json", name, payload)
+
+    def save_shape(self, f, name, payload):
+        with self.shape_lock:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            have = json.loads(f.read_text()) if f.exists() else {}
+            if name not in have:
+                f.write_text(json.dumps({**have, name: shape(payload)}, indent=1) + "\n")
 
     # ------------------------------------------------------------ the five tools
     def describe(self) -> dict:
@@ -426,7 +508,7 @@ class Operator:
             return ("deferred", "the run is stopped") if s.services.stopped.is_set() else ("accepted", "time moved on; due work is queued")
         due = t if t is not None else s.clock.now()
         if kind == "owner.changed":
-            due = max(due, parse_time(s.services.fields(kind, payload).get("effective")) or 0, s.day_start(payload.get("effective_day")))
+            due = max(due, parse_time(s.services.fields(kind, payload).get("effective")) or 0)      # else from this virtual_now
         s.services.push(eid, kind, payload, due)               # on disk before we answer
         ev = next((e for e in s.services.waiting(kind) if e["id"] == eid), None)
         try:

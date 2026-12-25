@@ -189,7 +189,7 @@ class FakeModel:
         ids = [c["id"] for c in offer[product]["claims"]]
         lims = [n["id"] for n in offer[product]["limits"]]
         if re.search(r"proof|prove|evidence|reference|bugs|trust|checked", low):
-            say += [f"{{claim:{i}}}" for i in ("E2", "E3") if i in ids] or [f"{{claim:{ids[0]}}}"]
+            say += [f"{{claim:{i}}}" for i in ("E2", "E3") if i in ids] or [f"{{claim:{i}}}" for i in ids[:1]]
             say += ["{limit:N2}"] if self.behaviour != "sloppy" else []
         if "webhook" in low and self.behaviour != "sloppy" and "N4" in lims:
             say.append("{limit:N4}")
@@ -199,5 +199,5 @@ class FakeModel:
         if re.search(r"\bcall\b|talk|meet|when are you|available|slot", low):
             say.append(f"Open times for a call: {slots}. To make it useful: who decides, how large is your backlog, and do you have a budget for this?")
         if not say:
-            say.append(f"{{claim:{ids[0]}}} Would a short call help? Open times: {slots}.")
+            say.append((f"{{claim:{ids[0]}}} " if ids else "") + f"Would a short call help? Open times: {slots}.")
         return acts + [{"type": "send_reply", "product": product, "body": " ".join(say)}]

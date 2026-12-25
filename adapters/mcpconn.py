@@ -1,4 +1,5 @@
-"""One reusable MCP Streamable-HTTP connection (session kept open until closed). Copied unchanged from the Week 2 harness (harness/mcpconn.py)."""
+"""One reusable MCP Streamable-HTTP connection (session kept open until closed). Copied from the Week 2 harness (harness/mcpconn.py).
+Changed: a status such as "sent" or "pending" in an answer without a "response" part is a result, not an error."""
 import asyncio, contextlib, json, logging
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -124,9 +125,10 @@ def parse_result(res, tool="?") -> dict:
         if isinstance(data, dict):
             resp = data.get("response") if isinstance(data.get("response"), dict) else {}
             st = str(data.get("status") or "ok").lower()
-            if st not in ("ok", "") or resp.get("status") in (429, 500, 502, 503, 504) or \
+            bad = st not in ("ok", "") if resp else st in ("error", "failed", "unavailable", "service_unavailable", "timeout") or data.get("ok") is False
+            if bad or resp.get("ok") is False or resp.get("status") in (429, 500, 502, 503, 504) or \
                     (isinstance(resp.get("error"), str) and resp.get("status") not in (None, 200)):
-                raise ToolError(tool, {"envelope_status": st, **resp})
+                raise ToolError(tool, {"envelope_status": st, **(resp or data)})
         if isinstance(data, dict) and isinstance(data.get("response"), dict):
             inner = dict(data["response"])
             inner.setdefault("_envelope", {k: v for k, v in data.items() if k != "response"})

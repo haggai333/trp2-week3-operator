@@ -99,6 +99,17 @@ class Registry:
         self.check("product", entry)
         self._put(self.base / "products" / f"{entry['id']}.yaml", entry)
 
+    def add_limits(self, pid: str, texts: list[str]) -> int:
+        """Limits that were found during a run. What is there keeps its id."""
+        entry = self.products().get(pid)
+        have = {x["text"] for x in entry["limits"]} if entry else set()
+        new = [t for t in dict.fromkeys(texts) if t not in have] if entry else []
+        if new:
+            n = max([100] + [int(x["id"][1:]) for x in entry["limits"]])
+            entry["limits"] += [{"id": f"N{n + 1 + i}", "text": t} for i, t in enumerate(new)]
+            self.add_product(entry)
+        return len(new)
+
     def replace(self, owner: dict, products: dict[str, dict]):
         """The owner's side of a Sim Hours run: this owner and these products, and no others."""
         for old in (self.base / "products").glob("*.yaml"):
