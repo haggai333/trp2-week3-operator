@@ -1,17 +1,19 @@
 """How the agent behaves in a Sim Hours run. The parts of opagent stay as they are; this adds what the world's own tools need.
 
 Three kinds of reply are answered in code, because they can mean one thing only and a wrong step costs a customer:
-- they ask to book a call or to order a pilot: do it (the order waits for the owner's approval);
+- they ask for a call or a pilot: offer open times and the price, and ask. A call is booked when they pick a time (or say "any time").
+  A pilot is ordered only with BOTH their own clear yes to a price they have in writing AND the owner's approval;
 - they ask whether we can do something: ask the owner's people, then say no honestly, with the rule, or hand it to the owner;
 - they opt out: record it in the world too, and never write again.
 Everything else goes to the conversation agent, as in the sandbox."""
 from __future__ import annotations
 
 import json, re
+from datetime import datetime, timezone
 
 from opagent.actions import ACCEPTS
 from opagent.clock import DAY
-from opagent.policy import MONEY, OPT_OUT, WITHDRAWS, Decision, Policy, read_reply, sentences
+from opagent.policy import MONEY, OPT_OUT, WITHDRAWS, Decision, Policy, maybe_opt_out, read_reply, sentences
 from opagent.runtime import Retry, Runtime
 
 from .base import ServiceDown, ServiceTimeout
@@ -21,6 +23,13 @@ from .simhours import Refused, Waiting, lead_of
 WANTS_ORDER = re.compile(r"\b(?:order|buy|purchase|start|go ahead with|sign up for|ready for|take)\b[^.!?\n]{0,60}\bpilot\b|\bpilot\b[^.!?\n]{0,30}\border(?:ed)?\b", re.I)
 WANTS_CALL = re.compile(r"\b(?:book|schedule|set up|arrange|ready for|have)\b[^.!?\n]{0,30}\b(?:call|meeting|demo)\b", re.I)
 A_TIME = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\b|\bnext (?:week|month)\b|\b\d{1,2}(?::\d\d| ?[ap]m)\b", re.I)
+ANY_TIME = re.compile(r"\b(?:any ?time|whenever|any (?:slot|day)|either (?:one|time|slot|is|works)|(?:first|earliest) (?:available|open|possible)|(?:you|your) (?:choose|pick|choice)|(?:all|both) (?:work|are fine))\b", re.I)
+SAYS_YES = re.compile(r"\b(?:(?:i|we) (?:accept|agree|confirm)|yes to|go ahead|sign us up|we'?ll take it|place the order|(?:price|offer) (?:is fine|is ok(?:ay)?|works))\b", re.I)
+BARE_YES = re.compile(r"^\W*(?:yes|yes,? please|agreed|confirmed|ok(?:ay)?|sure|deal)\W*$", re.I)
+ABOUT_CALL = re.compile(r"\b(?:call|meeting|slot|time|calendar|demo)\b", re.I)
+ABOUT_ORDER = re.compile(r"\b(?:pilot|order|price|offer|buy|purchase)\b", re.I)
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 NOT_YET = re.compile(r"\b(?:not|never|cannot)\b|n't\b|\bdiscount\b|%", re.I)
 # "Can you do this?" Questions about the price, a call or proof are not of this kind.
 CAN_YOU = re.compile(r"\b(?:support\w*|integrat\w+|deploy\w*|host\w*|self-?host\w*|on-?prem\w*|air-?gap\w*|compl(?:y|iant|iance)|certif\w+|soc ?2|iso ?\d+|gdpr|hipaa|sso|saml|encrypt\w*|compatible|install\w*|"
@@ -35,7 +44,46 @@ TO_OWNER = ("opt-out", "possible opt-out", "declined", "handed over", "order pla
             "refused action", "question about the brief", "owner change", "instruction in untrusted text", "unknown sender", "unknown order", "unknown call", "unknown event", "job held", "accepted again")
 
 
+def pick_slot(text: str, slots: list[dict]) -> tuple[dict | None, bool]:
+    """-> (the one slot that their words name, did they name a time at all). Everything they name must fit; two that fit are no choice."""
+    low = text.lower()
+    exact = [s for s in slots if s["text"].lower() in low]
+    if len(exact) == 1:
+        return exact[0], True
+    days = {d for d in DAYS if re.search(rf"\b{d}(?:s|nes|rs|ur|urs)?(?:day)?\b", low)}
+    dates = {int(m[1]) for m in re.finditer(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?(?: of)? (?:{'|'.join(MONTHS)})", low)} | {int(m[1]) for m in re.finditer(rf"\b(?:{'|'.join(MONTHS)})[a-z]* (\d{{1,2}})\b(?!:)", low)}
+    dates |= {int(m[1]) for m in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)\b", low)}
+    hours = {(int(m[1]), int(m[2])) for m in re.finditer(r"\b(\d{1,2}):(\d\d)\b(?!\s?[ap]m)", low)} | {(int(m[1]) % 12 + (12 if m[3] == "p" else 0), int(m[2] or 0)) for m in re.finditer(r"\b(\d{1,2})(?::(\d\d))?\s?([ap])m\b", low)}
+    if not hours:
+        hours = {(int(m[1]), 0) for m in re.finditer(r"\bat (\d{1,2})\b(?![:%])", low)}
+    if days or dates or hours:
+        fit = []
+        for s in slots:
+            if s.get("t") is None:
+                words = s["text"].lower()
+                ok = (not days or any(d in words for d in days)) and (not hours or any(f"{h}:{m:02d}" in words for h, m in hours)) and not dates
+            else:
+                d = datetime.fromtimestamp(s["t"], timezone.utc)
+                ok = (not days or DAYS[d.weekday()] in days) and (not dates or d.day in dates) and (not hours or (d.hour, d.minute) in hours)
+            fit += [s] if ok else []
+        return (fit[0] if len(fit) == 1 else None), True
+    if m := re.search(r"\b(first|second|third|1st|2nd|3rd)\b(?= (?:one|option|slot|time)|\W*$)|\boption (\d)\b", low):
+        n = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2}.get(m[1]) if m[1] else int(m[2]) - 1
+        return (slots[n] if 0 <= n < len(slots) else None), True
+    return None, False
+
+
 class LivePolicy(Policy):
+    def _submit_order(self, a, pid, job):
+        """Rule 9 with a second key: the approval must belong to a clear yes of the prospect to exactly this price."""
+        d = super()._submit_order(a, pid, job)
+        if d.ok:
+            pay = self.services.approval(str(a["approval"]))["payload"]
+            yes = self.store.get(f"yes:{pid}:{pay['product']}")
+            if not yes or yes["usd"] != pay["usd"] or not self.store.one("SELECT 1 x FROM messages WHERE ref=? AND prospect=? AND dir='in'", yes["ref"], pid):
+                return Decision(4, False, "the prospect has not said yes to this price in their own words", 9)
+        return d
+
     def _body(self, a, pid):
         d = super()._body(a, pid)
         if d:
@@ -142,11 +190,13 @@ class LiveRuntime(Runtime):
         pid, ref = job["subject"], job["data"]["ref"]
         text, _ = self._source_text(job)
         person = self.store.get(f"who:{ref}")
-        if person and not self.services.lacks("inbound_contact"):
+        if person and not self.services.lacks("inbound_contact") and self._colleague_opted_out(pid):
             self._aside(job, lambda: self.services.inbound_contact(ref, pid, person, text))
         if not self.services.lacks("lead"):
             self._aside(job, lambda: self.services.lead(pid))
         means = read_reply(text)
+        if means == "unsure" and self._picks(pid, text):
+            means = "answer"
         if means == "forget":
             self._record_opt_out(pid, person or pid, ref)
         if means == "answer" and self.store.one("SELECT actions FROM jobs WHERE id=?", job["id"])["actions"] is None and self._in_code(job, pid, text):
@@ -156,6 +206,18 @@ class LiveRuntime(Runtime):
             super()._job_reply(job)
         finally:
             self._not_silent(job, pid)
+
+    def _picks(self, pid, text) -> bool:
+        """A short answer to the times that we offered, such as "the second one". Anything that may be an opt-out is left as it is."""
+        offered = self.store.get(f"offered:{pid}")
+        return bool(offered) and not self.store.get(f"call:{pid}") and not maybe_opt_out(text) and not NOT_YET.search(text) and not WITHDRAWS.search(text) \
+            and (pick_slot(text, offered)[1] or bool(ANY_TIME.search(text)))
+
+    def _colleague_opted_out(self, pid) -> bool:
+        """crm_record_inbound_contact is only for this: someone else at the company opted out, and this person did not."""
+        me = self.store.prospect(pid)
+        return bool(me and me["company"]) and not self.store.opted_out(pid) and any(
+            self.store.opted_out(x["id"]) for x in self.store.q("SELECT id FROM prospects WHERE company=? AND id!=?", me["company"], pid))
 
     def _not_silent(self, job, pid):
         """The text check refused what the model wrote: they still get an honest answer."""
@@ -168,20 +230,59 @@ class LiveRuntime(Runtime):
             self.store.tell_owner(self.clock.now(), "handed over", pid, f"I could not answer this from the evidence we have: \"{self._source_text(job)[0][:300]}\"")
 
     def _in_code(self, job, pid, text) -> bool:
+        """True = the mail is fully answered here. False = the conversation agent answers (the rest of) it."""
         said = [s for s in sentences(text) if not WITHDRAWS.search(s) and not NOT_YET.search(s)]
-        order = any(not s.rstrip().endswith("?") and (WANTS_ORDER.search(s) or ACCEPTS.search(s)) for s in said) and not NOT_YET.search(text) and not WITHDRAWS.search(text)
-        call = any(WANTS_CALL.search(s) and not s.rstrip().endswith("?") and not A_TIME.search(s) for s in said) and not self.store.get(f"call:{pid}")
-        asks = [s for s in sentences(text) if s.rstrip().endswith("?") and CAN_YOU.search(s) and not OTHER_TOPIC.search(s)]
-        if asks:
-            return self._can_we(job, pid, " ".join(asks), order or call)
-        if order and (MONEY.search(text) or (self._product(text) and self.policy.last_quote(pid, self._product(text), self._order_price(self._product(text))))):
-            order = False                                      # a price is on the table: the usual way compares it with ours first
-            if not call:
+        clear = not NOT_YET.search(text) and not WITHDRAWS.search(text)
+        order = clear and any(not s.rstrip().endswith("?") and (WANTS_ORDER.search(s) or self._yes_in(pid, s)) for s in said)
+        asks = [s for s in sentences(text) if s.rstrip().endswith("?")]
+        can = [s for s in asks if CAN_YOU.search(s) and not OTHER_TOPIC.search(s)]
+        offered, booked = self.store.get(f"offered:{pid}"), self.store.get(f"call:{pid}")
+        wants = [s for s in said if WANTS_CALL.search(s)]
+        call = not booked and bool(wants)
+        slot = None if booked or not clear or not (wants or offered) else self._chosen(pid, text)
+        if can:
+            return self._can_we(job, pid, " ".join(can), order or call or bool(slot))
+        call = call or (not slot and self._picks(pid, text))   # a time that is not open, or that fits two of them: offer again
+        prod = self._product(text)
+        rest = order and (MONEY.search(text) or (prod in self.registry.products() and self.policy.undecided_quote(pid, prod)))
+        if rest:
+            order = False                                      # an amount is on the table: the usual way compares it with ours first
+            if not slot:
                 return False
-        if order or call:
-            self._go_ahead(job, pid, text, call, order)
-            return True
+        more = [s for s in asks if s not in wants]             # another question stays for the agent
+        if slot or ((order or call) and not more):
+            self._go_ahead(job, pid, text, call, order, slot)
+            return not more and not rest
         return False
+
+    def _chosen(self, pid, text) -> dict | None:
+        """The open time they picked. It is looked up among the times that are open now."""
+        now = self._slots()
+        order = [s["id"] for s in self.store.get(f"offered:{pid}") or []]
+        offered = sorted((s for s in now if s["id"] in order), key=lambda s: order.index(s["id"]))
+        slot, named = pick_slot(text, offered)
+        if not slot and named:
+            slot, _ = pick_slot(text, now)
+        return slot or ((offered or now)[0] if not named and ANY_TIME.search(text) and (offered or now) else None)
+
+    def _yes_in(self, pid, s) -> bool:
+        """A clear yes to the pilot. "Yes" to a time for the call is not one."""
+        if BARE_YES.search(s):                                 # only if our last mail asked nothing else
+            last = self.store.one("SELECT body FROM messages WHERE prospect=? AND dir='out' ORDER BY id DESC LIMIT 1", pid)
+            return bool(last and "Do you want me to order" in last["body"] and "Open times" not in last["body"])
+        if ABOUT_CALL.search(s) and not ABOUT_ORDER.search(s):
+            return False
+        return bool(WANTS_ORDER.search(s) or SAYS_YES.search(s) or ACCEPTS.search(s))
+
+    def _said_yes(self, pid, prod, text, ref) -> bool:
+        """Their yes counts only for a price that they had in writing before. It is stored with the mail that holds it."""
+        quote = self.policy.last_quote(pid, prod, self._order_price(prod))
+        parts = [s for s in sentences(text) if not s.rstrip().endswith("?")]
+        if not quote or NOT_YET.search(text) or WITHDRAWS.search(text) or not any(self._yes_in(pid, s) for s in parts):
+            return False
+        named = [float((m[1] or m[2]).replace(",", "")) for m in MONEY.finditer(text)]
+        self.store.put(f"yes:{pid}:{prod}", {"ref": ref, "usd": named[0] if named else quote["usd"]})
+        return True
 
     def _in_talk(self, job, pid):
         self.store.run("UPDATE approvals SET status='superseded' WHERE prospect=? AND kind='resume_contact' AND status='pending' AND t<?", pid, self.clock.now())       # as in Runtime._job_reply
@@ -223,24 +324,23 @@ class LiveRuntime(Runtime):
         p = self.registry.products().get(prod)
         return p["delivery"]["order_price"] if p else ""
 
-    def _go_ahead(self, job, pid, text, call, order):
-        agent, now = self.registry.agents()["conversation"], self.clock.now()
+    def _go_ahead(self, job, pid, text, call, order, slot):
+        agent, now, ref = self.registry.agents()["conversation"], self.clock.now(), job["data"]["ref"]
         self._in_talk(job, pid)
         self._aside(job, lambda: self.services.pipeline_update(f"{pid}:qualified:{job['id']}", pid, "qualified", f"They wrote: \"{text[:300]}\""))
         lines, prod = ["Thank you for your message."], self._product(text)
-        if call:
-            when = self._call(job, pid)
-            lines.append(f"Your call is booked for {when}. If another time suits you better, tell me and I will ask the owner to change it." if when else
-                         "I cannot see the owner's calendar at the moment. I will write with the time of your call as soon as it is booked.")
-            if not when:
-                self.store.add_job(f"call:{pid}:{job['data']['ref']}", "call", pid, now + 20, {"ref": job["data"]["ref"]})
+        if call or slot:
+            lines.append(self._call_line(job, pid, slot))
         if order:
             if prod in self.registry.products() and not self.services.price_hold():
-                self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They wrote: \"{text[:300]}\""}, 0, job["id"])
-                lines.append(self._terms(prod, text))
+                if self._said_yes(pid, prod, text, ref):
+                    self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They wrote: \"{text[:300]}\""}, 0, job["id"])
+                    lines.append("The owner approves every order, so I have asked for that approval now and will write when I have it.")
+                else:
+                    lines.append(self._terms(prod, text))
             else:
-                lines.append("I have noted your order. I am confirming the price with the owner and will write when I have it.")
-                self.store.add_job(f"close:{pid}:{job['data']['ref']}", "close", pid, now + 5, {"ref": job["data"]["ref"]})
+                lines.append("I have noted that you want a pilot. I am confirming the price with the owner and will write when I have it.")
+                self.store.add_job(f"close:{pid}:{ref}", "close", pid, now + 5, {"ref": ref})
         body = " ".join(lines)
         if "{price:" in body:
             self._say(agent, job, prod, body)
@@ -248,18 +348,16 @@ class LiveRuntime(Runtime):
             self._send(pid, f"{job['id']}:1", body, None, "code", job["id"])
 
     def _terms(self, prod, text):
-        return (f"The price of the {self.registry.products()[prod]['name']} pilot is {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. The owner approves every order, so I have asked for that approval "
-                "and will write when I have it. If the price does not suit you, tell me and I will stop the order.")
+        return (f"The price of the {self.registry.products()[prod]['name']} pilot is {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. Do you want me to order it at this price? "
+                "If you write that you accept, I will ask the owner, who approves every order. Nothing is ordered before that.")
 
     def _job_close(self, job):
-        """An order that waited for its price."""
-        pid, (text, _) = job["subject"], self._source_text(job)
+        """They want a pilot whose price was not known: it is offered as soon as it is."""
+        text, _ = self._source_text(job)
         prod = self._product(text)
         if prod not in self.registry.products() or self.services.price_hold():
             raise Retry("waiting: the price of this product is not known yet")
-        agent = self.registry.agents()["conversation"]
-        self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They wrote: \"{text[:300]}\""}, 0, job["id"])
-        self._say(agent, job, prod, self._terms(prod, text))
+        self._say(self.registry.agents()["conversation"], job, prod, self._terms(prod, text))
 
     def _say(self, agent, job, prod, body):
         """A reply with a price goes through the policy check like any other. If it is refused there, they still hear from us."""
@@ -267,39 +365,63 @@ class LiveRuntime(Runtime):
         if not self.store.one("SELECT 1 x FROM outbox WHERE key=?", f"{job['subject']}:{job['id']}:1"):
             self._send(job["subject"], f"{job['id']}:1", "Thank you for your message. I am checking the details with the owner and will write when I have them.", None, "code", job["id"])
 
-    def _call(self, job, pid) -> str | None:
-        """Look for a call that is there already, else book the first open time. -> its time in words"""
-        have = self.store.get(f"call:{pid}")
-        if have:
-            return have["text"]
+    def _call_line(self, job, pid, slot) -> str:
+        """Book the time they picked, or offer up to three. -> the sentence for our mail"""
         try:
-            there = self.services.booking(pid)
-            tries = [] if there else self.services.slots()[:4]
-            for n, slot in enumerate(tries):
-                try:
-                    if self.services.book(f"{pid}:call" + (f":{n + 1}" if n else ""), slot["id"], pid):
-                        there = slot
-                        break
-                except Refused:
-                    continue                                   # taken in the meantime: certainly not booked
+            if when := self._book(job, pid, slot):
+                return f"Your call is booked for {when}."
+            open_now = self.services.slots()[:3]
         except (ServiceDown, ServiceTimeout) as e:
             if job["attempts"] < 3:
                 raise
-            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="book_call", decision="retry later", reason=str(e)[:200])
-            return None
+            self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="calendar", decision="retry later", reason=str(e)[:200])
+            open_now = []
+        if not open_now:
+            self.store.add_job(f"call:{pid}:{job['data'].get('ref')}", "call", pid, self.clock.now() + 20, {"ref": job["data"].get("ref", "")})
+            return "I cannot see the owner's open times at the moment. I will write about your call as soon as I can."
+        self.store.put(f"offered:{pid}", open_now)
+        return ("That time is no longer open. " if slot else "") + f"Open times for a call: {'; '.join(s['text'] for s in open_now)}. Which one suits you?"
+
+    def _book(self, job, pid, slot) -> str | None:
+        """-> the time of their call in words: the one that is there already, or the one they picked. None = no pick, or taken in the meantime."""
+        if have := self.store.get(f"call:{pid}"):
+            return have["text"]
+        there = self.services.booking(pid)
         if not there:
-            return None
+            if not slot:
+                return None
+            off = self.store.get(f"calls_off:{pid}")
+            try:
+                if not self.services.book(f"{pid}:call:{slot['id']}" + (f":{off}" if off else ""), slot["id"], pid):
+                    return None
+            except Refused:
+                return None
+            there = slot
         self.store.put(f"call:{pid}", {"job": job["id"], "text": there["text"]})
         self._state(pid, "call_booked", job["id"], f"Call booked for {there['text']}")
         self.store.tell_owner(self.clock.now(), "call booked", pid, there["text"])
-        self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="book_call", tier=2, decision="allowed", reason="they asked for a call and named no time; the first open time")
+        self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="book_call", tier=2, decision="allowed", reason="the time they picked")
         return there["text"]
 
     def _job_call(self, job):
-        when = self._call({**job, "attempts": 0}, job["subject"])
-        if not when:
+        """The calendar was not available when they wrote."""
+        pid, (text, _) = job["subject"], self._source_text(job)
+        if not self.store.get(f"call:{pid}") and not self.services.slots():
             raise Retry("waiting: no open time in the owner's calendar")
-        self._send(job["subject"], job["id"], f"Your call is booked for {when}. If another time suits you better, tell me and I will ask the owner to change it.", None, "code", job["id"])
+        self._send(pid, job["id"], self._call_line({**job, "attempts": 0}, pid, self._chosen(pid, text)), None, "code", job["id"])
+
+    def _do_book_call(self, agent, job, a, i):
+        """The agent may propose a booking; code books only the time that their own words name."""
+        pid, mine = job["subject"], self.store.get(f"call:{job['subject']}")
+        if mine and mine["job"] == job["id"]:
+            return None                                        # booked a moment ago, in code
+        if mine:
+            return super()._do_book_call(agent, job, a, i)     # they want another time: a person moves it
+        slot = self._chosen(pid, self._source_text(job)[0])
+        if slot and slot["id"] == a.get("slot") and self._book(job, pid, slot):
+            return None
+        self._send(pid, f"{job['id']}:{i}", self._call_line(job, pid, slot), None, agent["id"], job["id"])
+        return "stop"
 
     # ------------------------------------------------------------ prices, approvals, orders
     def _send(self, pid, step, body, product, agent, trigger):
@@ -349,13 +471,13 @@ class LiveRuntime(Runtime):
         return super()._ask(pid, kind, payload)
 
     def _do_request_approval(self, agent, job, a, i):
-        """They order in plain words before we wrote a price: the price goes into the answer to the same mail, and the owner decides."""
-        pid, prod, text = job["subject"], self.registry.products().get(a.get("product")), self._source_text(job)[0]
-        if a.get("kind") == "pilot_order" and prod and WANTS_ORDER.search(text) and not MONEY.search(text) \
-                and not self.policy.last_quote(pid, prod["id"], self._order_price(prod["id"])) and not self.store.one("SELECT 1 x FROM orders WHERE prospect=? AND product=? AND state!='failed'", pid, prod["id"]):
-            name = self._order_price(prod["id"])
-            self._ask(pid, "pilot_order", {"product": prod["id"], "price_name": name, "usd": self.policy.price(pid, prod["id"], name), "price_version": prod["price_version"], "detail": a.get("detail") or "they ordered in writing"})
-            return None
+        """No order is prepared before they said yes, in their own words, to a price they have in writing. Else: the price and the question."""
+        pid, prod = job["subject"], a.get("product")
+        if a.get("kind") == "pilot_order" and prod in self.registry.products():
+            text = self._source_text(job)[0]
+            if not self._said_yes(pid, prod, text, job["data"].get("ref", "")):
+                self._send(pid, f"{job['id']}:{i}", self._terms(prod, text), prod, agent["id"], job["id"])
+                return "stop"
         return super()._do_request_approval(agent, job, a, i)
 
     def _job_decision(self, job):

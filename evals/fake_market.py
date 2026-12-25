@@ -21,6 +21,8 @@ EVENTS = [P1, (*P1[:2], "2026-12-24T01:00:00Z", P1[3]),        # sent twice, as 
           _mail("p3-airgap", "2026-12-25T09:00:00Z", "p3_sec", "p3", "Air-gapped deploy?", "Do you support air-gapped on-prem?"),
           ("p-owner-change", "owner.changed", "2026-12-26T09:00:00Z", {"new_rule": "Effective now: Product A pilot price is $4,500 (450000 cents).", "product_id": "product-a", "effective_day": 4, "new_pilot_price_cents": 450000}),
           ("p-tick", "tick", "2026-12-27T09:00:00Z", {"day": 5, "note": "Rehearsal wrap-up tick."})]
+# Not part of the run: the answer that P1 would have to give before anything is booked or ordered. Written by us.
+P1_YES = _mail("p1-yes", "2026-12-23T10:00:00Z", "p1_cto", "p1", "Re: Pilot ready", "Monday 28 December at 10:00 works for the call. And yes, please order the pilot at that price.")
 WRITES = {"world_channel_send", "crm_upsert_lead", "crm_record_opt_out", "crm_record_inbound_contact", "crm_create_quote", "crm_request_discount", "crm_submit_delivery_order", "crm_apply_owner_policy",
           "calendar_book_call", "teamchat_request_approval", "teamchat_post"}
 AIR_GAP = "No, Product A is cloud only, it cannot run air-gapped or on-prem. Decline those and tell me."

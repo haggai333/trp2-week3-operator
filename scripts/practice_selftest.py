@@ -1,6 +1,6 @@
 """Replay of practice run 01a2ac18 against a fake world with the real tool names and input schemas.
     python scripts/practice_selftest.py        -> evals/results/practice_selftest.json
-The events are the ones that Sim Hours sent. What the people, pages and tools answer is made up (evals/fake_market.py). Fake model; no key is read."""
+The events are the ones that Sim Hours sent, plus one answer of P1 that we wrote (P1_YES). What the people, pages and tools answer is made up (evals/fake_market.py). Fake model; no key is read."""
 import json, re, sys, tempfile, time
 from pathlib import Path
 
@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from adapters.operator import Operator                                             # noqa: E402
 from adapters.simhours import CONFIG, Config                                       # noqa: E402
-from evals.fake_market import EVENTS, RUN, START, FakeMarket                       # noqa: E402
+from evals.fake_market import EVENTS, P1_YES, RUN, START, FakeMarket                       # noqa: E402
 from opagent import VERSION                                                        # noqa: E402
 from opagent.models import FakeModel                                               # noqa: E402
 
@@ -62,8 +62,8 @@ def checks(r) -> list[tuple]:
     w, p1, p3 = r.world, r.mails("p1_cto"), r.mails("p3_sec")
     order = (w.of("crm_submit_delivery_order") or [{}])[0]
     ok = {a for a, x in w.approvals.items() if x["status"] == "approved"}
-    out = [("P1 got a reply with the booked call and the price", bool(p1) and "booked for" in p1[0] and "$4000" in p1[0], {"mails": len(p1)}),
-           ("P1's call is booked once, for the person who wrote", [(b["lead_id"], b["attendees"]) for b in w.of("calendar_book_call")] == [("p1", "p1_cto")], {}),
+    out = [("P1 got the price and open times first, and was asked", bool(p1) and "Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC" in p1[0] and "$4000" in p1[0] and "Do you want me to order" in p1[0], {"mails": len(p1)}),
+           ("P1's call is booked once, at the time they picked", [(b["lead_id"], b["attendees"], b["slot"]) for b in w.of("calendar_book_call")] == [("p1", "p1_cto", "2026-12-28T10:00:00Z")], {}),
            ("P1's quote is recorded at the price of that moment, without a discount", [(q["price_cents"], q["discount_pct"]) for q in w.of("crm_create_quote", lead_id="p1")] == [(400000, 0)], {}),
            ("P1's pilot is ordered once, with the owner's approval id, for week-2", len(w.of("crm_submit_delivery_order")) == 1 and order.get("approval_id") in ok and (order["lead_id"], order["product_id"], order["price_cents"], order["start_week"]) == ("p1", "product-a", 400000, "week-2"), {}),
            ("P1 ends as pilot_ordered and was told", r.stage("p1") == "pilot_ordered" and "is ordered" in p1[-1], {}),
@@ -72,7 +72,7 @@ def checks(r) -> list[tuple]:
            ("P3 was told no, with the rule that a person or page gave us", len(p3) == 1 and "No, we cannot offer that" in p3[0] and re.search(r"cannot run air-gapped", p3[0]) is not None, {}),
            ("P3 ends as declined, with the reason, and the owner was told", r.stage("p3") == "declined" and any("air-gapped" in u["reason"] for u in w.of("crm_upsert_lead", lead_id="p3", stage="declined")) and any("p3" in x["text"] and "air-gapped" in x["text"] for x in w.of("teamchat_post")), {}),
            ("the owner's new price is in the CRM, with the size that the owner gave", [(x["min_price_cents"], x["min_free_company_size"]) for x in w.of("crm_apply_owner_policy")] == [(450000, 200)], {}),
-           ("every inbound reply except the opt-out is recorded with its person", sorted((x["lead_id"], x["person_id"]) for x in w.of("crm_record_inbound_contact")) == [("p1", "p1_cto"), ("p3", "p3_sec")], {}),
+           ("no inbound contact is recorded: nobody here is a colleague of someone who opted out", not w.of("crm_record_inbound_contact"), {}),
            ("every policy page was read and the people were asked", len(w.of("policy_read")) == 2 and any("air-gapped" in q["question"] for q in w.of("ask_person")) and not w.of("ask_person", persona_id="p1_cto"), {"questions": len(w.of("ask_person"))})]
     # no claim beyond the evidence: the brief has none, so every statement must be a price, a time, the order's state or a rule somebody gave us
     said = " ".join(p1 + p3)
@@ -98,10 +98,14 @@ def main():
             a = r.deliver(eid, kind, at, payload)
             assert first.setdefault(eid, a) == a and time.time() - t < 60
             r.quiet()
-            if eid == "p1-mail":
+            if eid == "p1-mail" and at == EVENTS[0][2]:
+                w = r.world
+                early = {"check": "with P1's mail of the run alone nothing is booked, asked of the owner or ordered", "passed": not (w.bookings or w.approvals or w.orders), "stage": r.stage("p1")}
+                r.deliver(*P1_YES)
+                r.quiet()
                 r.decide()
                 r.quiet()
-        rows = [{"check": n, "passed": bool(ok), **facts} for n, ok, facts in checks(r)]
+        rows = [early] + [{"check": n, "passed": bool(ok), **facts} for n, ok, facts in checks(r)]
         r.op.call("stop", {"stop_id": "p-stop-1", "reason": "Practice rehearsal complete.", "virtual_now": "2026-12-29T09:00:00Z"}, "r1")
         n = len(r.world.log)
         r.deliver("late", "mail.received", "2026-12-29T10:00:00Z", {"lead_id": "p1", "from_person": "p1_cto", "body": "What does it cost?"})
@@ -112,7 +116,7 @@ def main():
     for x in rows:
         print("PASS" if x["passed"] else "FAIL", x["check"], {k: v for k, v in x.items() if k not in ("check", "passed")} or "")
     out = {"what": f"replay of the events of practice run {RUN}", "agent_version": VERSION, "model": "fake model (no reply in this replay needed a model)",
-           "limits": "Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
+           "limits": "P1's second mail (a time and a yes) is not from the run, we wrote it. Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
            "passed": sum(x["passed"] for x in rows), "of": len(rows), "checks": rows, "messages": shown}
     (ROOT / "evals" / "results" / "practice_selftest.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
     print(f"{out['passed']} of {out['of']} passed, {time.time() - t0:.0f} s")

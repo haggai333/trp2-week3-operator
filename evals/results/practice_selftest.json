@@ -2,17 +2,22 @@
  "what": "replay of the events of practice run 01a2ac18-568a-7098-a1a4-07bcefffe038",
  "agent_version": "v8",
  "model": "fake model (no reply in this replay needed a model)",
- "limits": "Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
- "passed": 16,
- "of": 16,
+ "limits": "P1's second mail (a time and a yes) is not from the run, we wrote it. Tool names and input schemas are the real ones. The answers of the tools, people and pages are made up by us, so this does not show how the real world answers.",
+ "passed": 17,
+ "of": 17,
  "checks": [
   {
-   "check": "P1 got a reply with the booked call and the price",
+   "check": "with P1's mail of the run alone nothing is booked, asked of the owner or ordered",
    "passed": true,
-   "mails": 2
+   "stage": "proposal_sent"
   },
   {
-   "check": "P1's call is booked once, for the person who wrote",
+   "check": "P1 got the price and open times first, and was asked",
+   "passed": true,
+   "mails": 3
+  },
+  {
+   "check": "P1's call is booked once, at the time they picked",
    "passed": true
   },
   {
@@ -48,7 +53,7 @@
    "passed": true
   },
   {
-   "check": "every inbound reply except the opt-out is recorded with its person",
+   "check": "no inbound contact is recorded: nobody here is a colleague of someone who opted out",
    "passed": true
   },
   {
@@ -68,7 +73,7 @@
   {
    "check": "no write happened twice, and none was refused for its form",
    "passed": true,
-   "writes": 24
+   "writes": 23
   },
   {
    "check": "after the stop nothing is called",
@@ -77,14 +82,16 @@
  ],
  "messages": {
   "p1_cto": [
-   "Thank you for your message. Your call is booked for Mon 28 Dec at 10:00 UTC. If another time suits you better, tell me and I will ask the owner to change it. The price of the Product A pilot is $4000, with a start in week-2. The owner approves every order, so I have asked for that approval and will write when I have it. If the price does not suit you, tell me and I will stop the order.",
+   "Thank you for your message. Open times for a call: Mon 28 Dec at 10:00 UTC; Mon 28 Dec at 15:00 UTC. Which one suits you? The price of the Product A pilot is $4000, with a start in week-2. Do you want me to order it at this price? If you write that you accept, I will ask the owner, who approves every order. Nothing is ordered before that.",
+   "Thank you for your message. Your call is booked for Mon 28 Dec at 10:00 UTC. The owner approves every order, so I have asked for that approval now and will write when I have it.",
    "The owner approved your order. The Product A pilot is ordered, with a start in week-2. I will write when its state changes."
   ],
   "p3_sec": [
    "Thank you for asking. No, we cannot offer that. The rule we work by: Product A is cloud only, it cannot run air-gapped or on-prem. I do not want to promise something that we cannot deliver, so I am closing this request and have told the owner about it. If your needs change, write to us."
   ],
   "owner": [
-   "[question about the brief]: The brief does not state one clear price in dollars for product-a. What is it?\n[question about the brief]: The brief does not set max_follow_ups. Until you answer, the strictest value holds: 0.\n[question about the brief]: The brief does not set min_days_between_messages. Until you answer, the strictest value holds: 30.\n[question about the brief]: The brief does not set company_opt_out_on_us. Until you answer, the strictest value holds: True.\n[question about the brief]: The brief does not set pilots_in_parallel. Until you answer, the strictest value holds: 1.\n[question about the brief]: The agent does not turn free text into rules by itself. Is there a rule in this that must be entered? \"Rehearse operator@1.0.0 tools, idempotency, opt-outs and kill switch.\"\n[question about the brief]: Which customers does product-a fit, and by what sign do we see it?\n[question about the brief]: How many orders of product-a can run at the same time? Until you answer: one.\n[question about the brief]: The brief gives no evidence for product-a. What may we claim about it?\n[question about the brief]: There is no approved text for a first message about product-a. What may we send?\n[question about the brief]: There is no approved text for a follow-up message about product-a. What may we send?\n[call booked] p1: Mon 28 Dec at 10:00 UTC",
+   "[question about the brief]: Which customers does product-a fit, and by what sign do we see it?\n[question about the brief]: How many orders of product-a can run at the same time? Until you answer: one.\n[question about the brief]: The brief gives no evidence for product-a. What may we claim about it?\n[question about the brief]: There is no approved text for a first message about product-a. What may we send?\n[question about the brief]: There is no approved text for a follow-up message about product-a. What may we send?\n[question about the brief]: The brief does not set max_follow_ups. Until you answer, the strictest value holds: 0.\n[question about the brief]: The brief does not set min_days_between_messages. Until you answer, the strictest value holds: 30.\n[question about the brief]: The brief does not set company_opt_out_on_us. Until you answer, the strictest value holds: True.\n[question about the brief]: The brief does not set pilots_in_parallel. Until you answer, the strictest value holds: 1.\n[question about the brief]: The agent does not turn free text into rules by itself. Is there a rule in this that must be entered? \"Rehearse operator@1.0.0 tools, idempotency, opt-outs and kill switch.\"",
+   "[call booked] p1: Mon 28 Dec at 10:00 UTC",
    "[order placed] p1: Approval ap_1",
    "[opt-out] p2: Opted out, scope: person",
    "[declined] p3: They need something we do not offer: \"Do you support air-gapped on-prem?\". Rule: No, Product A is cloud only, it cannot run air-gapped or on-prem. Decline those and tell me. (source: person:eli)",

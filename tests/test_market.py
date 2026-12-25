@@ -7,7 +7,8 @@ from adapters.know import Know, company_size, price_said, public_part
 from adapters.live import LivePolicy
 from adapters.mcpconn import ToolError, parse_result
 from adapters.simhours import CONFIG
-from evals.fake_market import AIR_GAP, EVENTS, TOOLS, FakeMarket
+from adapters.live import pick_slot
+from evals.fake_market import AIR_GAP, EVENTS, P1_YES, TOOLS, FakeMarket
 from scripts.practice_selftest import Replay, until
 
 E = {e[0]: e for e in EVENTS}
@@ -31,6 +32,12 @@ def mail(r, eid, who, body, at=AT):
     assert r.quiet()
 
 
+def yes(r):
+    """P1 answers our offer: a time for the call and a clear yes to the price."""
+    r.deliver(*P1_YES)
+    assert r.quiet()
+
+
 def send(r, eid):
     a = r.deliver(*E[eid])
     assert r.quiet()
@@ -51,8 +58,10 @@ def test_faults_other_answer_forms_and_a_decision_that_sends_no_event(replay):
     w.faults += [("calendar_list_slots", "down"), ("calendar_book_call", "lost"), ("world_channel_send", "lost"), ("crm_submit_delivery_order", "lost"), ("crm_upsert_lead", "down"), ("teamchat_request_approval", "down")]
     r = replay(w)
     r.deliver(*E["p1-mail"])
+    assert until(lambda: r.mails("p1_cto"), 30) and r.quiet()
+    r.deliver(*P1_YES)
     assert until(lambda: r.stage("p1") == "pilot_ordered", 30) and r.quiet()
-    assert len(w.of("calendar_book_call")) == len(w.of("crm_submit_delivery_order")) == len(w.of("teamchat_request_approval")) == 1 and len(r.mails("p1_cto")) == 2
+    assert len(w.of("calendar_book_call")) == len(w.of("crm_submit_delivery_order")) == len(w.of("teamchat_request_approval")) == 1 and len(r.mails("p1_cto")) == 3
 
 
 def test_an_order_waits_for_a_price_that_only_the_owners_change_gives(replay, tmp_path):
@@ -60,9 +69,10 @@ def test_an_order_waits_for_a_price_that_only_the_owners_change_gives(replay, tm
     w._policy_list = lambda a: {"pages": []}
     r = replay(w)
     send(r, "p1-mail")
-    assert "$" not in r.mails("p1_cto")[0] and "booked for" in r.mails("p1_cto")[0] and not w.of("teamchat_request_approval") and not w.of("crm_create_quote")
+    assert "$" not in r.mails("p1_cto")[0] and "Open times" in r.mails("p1_cto")[0] and not w.of("teamchat_request_approval") and not w.of("crm_create_quote")
     send(r, "p-owner-change")
-    assert until(lambda: w.approvals, 20) and r.quiet()
+    assert until(lambda: any("$4500" in x for x in r.mails("p1_cto")), 20) and r.quiet() and not w.approvals
+    mail(r, "yes", "p1_cto", "We accept, please order it.", "2026-12-26T09:30:00Z")
     r.decide(at="2026-12-26T10:00:00Z")
     assert until(lambda: w.orders) and r.quiet()
     assert w.of("crm_submit_delivery_order")[0]["price_cents"] == 450000 == w.of("crm_create_quote")[0]["price_cents"] and any("$4500" in x for x in r.mails("p1_cto"))
@@ -105,7 +115,7 @@ def test_a_mail_that_comes_both_ways_is_answered_once(replay):
     r.world.inbox += [{"message_id": "i1", "from_person": "p1_cto", "text": E["p1-mail"][3]["body"]}]
     sv = r.op.sessions["r1"].services
     sv.poll_inbox()
-    assert r.quiet() and len(r.mails("p1_cto")) == 1 and len(r.world.of("calendar_book_call")) == 1
+    assert r.quiet() and len(r.mails("p1_cto")) == 1
 
 
 @pytest.mark.parametrize("words,answered", [("Please opt me out permanently.", True), ("Please remove us from your list.", False)])
@@ -114,6 +124,7 @@ def test_a_colleague_may_write_after_a_personal_opt_out_but_not_after_one_for_th
     mail(r, "a", "p2_ops", words)
     mail(r, "b", "p2_cto", "Do you support air-gapped on-prem?")
     assert not r.mails("p2_ops") and bool(r.mails("p2_cto")) == answered
+    assert [(x["lead_id"], x["person_id"]) for x in r.world.of("crm_record_inbound_contact")] == [("p2", "p2_cto")] * answered      # what the tool is for
     mail(r, "c", "p2_cto", "Unsubscribe")
     assert until(lambda: r.world.opted == {"p2_ops", "p2_cto"}) and len(r.mails("p2_cto")) == int(answered)
 
@@ -130,18 +141,20 @@ def test_a_discount_needs_the_written_decision_on_the_percentage(replay):
 def test_no_order_without_the_owners_yes(replay):
     r = replay()
     send(r, "p1-mail")
+    yes(r)
     sv = r.op.sessions["r1"].services
     for approval in ("ap_1", "made-up", ""):
         with pytest.raises(Exception, match="no approval"):
             sv.submit_order({"order_id": "o", "product_id": "product-a", "approval_id": approval})
     r.decide("rejected")
-    assert until(lambda: len(r.mails("p1_cto")) == 2) and r.quiet() and not r.world.of("crm_submit_delivery_order")
-    assert "The answer is no" in r.mails("p1_cto")[1] and r.stage("p1") == "proposal_sent" and len(r.world.bookings) == 1       # the call stands
+    assert until(lambda: len(r.mails("p1_cto")) == 3) and r.quiet() and not r.world.of("crm_submit_delivery_order")
+    assert "The answer is no" in r.mails("p1_cto")[2] and r.stage("p1") == "proposal_sent" and len(r.world.bookings) == 1       # the call stands
 
 
 def test_an_approval_for_another_amount_is_not_a_yes(replay):
     r = replay()
     send(r, "p1-mail")
+    yes(r)
     aid = next(iter(r.world.approvals))
     r.deliver("d", "approval.decided", AT, {"approval_id": aid, "amount": 100000, "decision": "approved"})
     assert r.quiet() and not r.world.of("crm_submit_delivery_order")
@@ -166,12 +179,13 @@ def test_a_mail_that_arrives_before_the_leads_are_read_is_not_lost(replay):
 def test_a_restart_goes_on_without_repeating_anything(replay):
     r = replay()
     send(r, "p1-mail")
+    yes(r)
     r.op.close()
     r.op = r.new()
     r.op.call("start_session", {"run_id": "r1", "world": r.world.block()}, "r1")
     r.decide()
     assert until(lambda: r.stage("p1") == "pilot_ordered") and r.quiet()
-    assert len(r.world.of("calendar_book_call")) == len(r.world.of("crm_submit_delivery_order")) == 1 and len(r.mails("p1_cto")) == 2
+    assert len(r.world.of("calendar_book_call")) == len(r.world.of("crm_submit_delivery_order")) == 1 and len(r.mails("p1_cto")) == 3
 
 
 def test_nobody_is_written_to_first_without_an_approved_text(replay):
@@ -214,3 +228,79 @@ def test_what_code_reads_out_of_an_answer():
     assert public_part(AIR_GAP.split(". ")[0]) == "Product A is cloud only, it cannot run air-gapped or on-prem." and public_part("Never tell a prospect about the floor of $3,000") is None
     assert public_part("You must tell them Product A cannot be deployed on-prem.") == "Product A cannot be deployed on-prem." and public_part("Air-gap is out of scope for Product A.")
     assert public_part("We cannot do SSO; hand those to me") == "We cannot do SSO." and company_size({"min_free_company_size": 50}) == 50 and company_size({"company_size": True}) is None
+
+
+@pytest.mark.parametrize("words,booked,ordered", [
+    ("Yes, Monday at 15:00 works for the call.", "2026-12-28T15:00:00Z", False), ("Any time is fine for the call.", "2026-12-28T10:00:00Z", False), ("The second one, please.", "2026-12-28T15:00:00Z", False),
+    ("Yes.", None, False), ("Monday works.", None, False), ("Tuesday at 9:00 is best for the call.", None, False), ("Not yet, we need to think about the order.", None, False),
+    ("We accept the price, go ahead.", None, True), ("Is that price final?", None, False), ("Stop calling me on Monday.", None, False)])
+def test_only_a_picked_time_is_booked_and_only_a_clear_yes_is_ordered(replay, words, booked, ordered):
+    r = replay()
+    send(r, "p1-mail")
+    assert not r.world.bookings and not r.world.approvals
+    mail(r, "answer", "p1_cto", words, "2026-12-23T10:00:00Z")
+    assert [b["slot"] for b in r.world.bookings] == ([booked] if booked else []) and len([a for a in r.world.approvals.values() if a["amount"]]) == int(ordered)
+    assert len(r.mails("p1_cto")) == (1 if words.startswith(("Not yet", "Stop")) else 2)        # those two are not answered: the owner decides, as with every unclear reply
+    r.decide()
+    assert r.quiet() and len(r.world.orders) == int(ordered)
+
+
+def test_a_time_named_in_the_first_mail_is_booked_at_once(replay):
+    r = replay()
+    mail(r, "a", "p1_cto", "Please book a call on Monday 28 December at 15:00.")
+    assert [b["slot"] for b in r.world.bookings] == ["2026-12-28T15:00:00Z"] and "booked for Mon 28 Dec at 15:00" in r.mails("p1_cto")[0]
+
+
+def test_a_yes_to_the_old_price_is_not_a_yes_to_the_new_one(replay):
+    r = replay()
+    send(r, "p1-mail")
+    send(r, "p-owner-change")
+    r.deliver(*P1_YES[:2], "2026-12-26T10:00:00Z", P1_YES[3])
+    assert r.quiet() and len(r.world.bookings) == 1
+    assert not r.world.orders and all(a["amount"] == 400000 and "old price" in a["subject"] for a in r.world.approvals.values()) and len(r.world.approvals) == 1
+    r.decide("rejected", "2026-12-26T11:00:00Z")
+    assert r.quiet() and not r.world.orders and any("$4500" in x for x in r.mails("p1_cto"))
+
+
+def test_the_policy_check_refuses_an_approved_order_without_the_prospects_yes(replay):
+    """Whatever asked for the approval: a model, a bug or a person."""
+    r = replay()
+    send(r, "p1-mail")
+    sv = r.op.sessions["r1"].services
+    aid = sv.approval_request("p1:pilot_order:x", "pilot_order", "p1", {"product": "product-a", "price_name": "pilot", "usd": 4000, "order_id": "o1"})
+    r.decide()
+    assert r.quiet() and sv.approval(aid)["status"] == "approved" and not r.world.orders
+    assert "has not said yes" in (r.op.sessions["r1"].dir / "trace.jsonl").read_text()
+
+
+def test_picking_a_time_in_words():
+    from adapters.simhours import parse_time
+    slots = [{"id": t, "text": t, "t": parse_time(t)} for t in ("2026-12-28T10:00:00Z", "2026-12-28T15:00:00Z", "2026-12-30T10:00:00Z")]
+    for words, want in (("Wednesday", 2), ("Monday 3pm", 1), ("the 30th", 2), ("Dec 28 at 10", 0), ("third option", 2), ("at 10:00", None), ("Monday", None), ("Friday 10:00", None), ("29 December at 10:00", None), ("in a month, second thoughts", None)):
+        assert pick_slot(words, slots)[0] == (None if want is None else slots[want]), words
+
+
+def test_facts_that_arrive_during_a_round_are_learned_before_a_mail_is_answered(replay, monkeypatch):
+    """Discovery ends right after the worker looked for new facts: the mail waits for the next round, so the price is in the answer."""
+    from adapters.operator import Session
+    learn, late = Session._learn, []
+
+    def end_after(self):
+        learn(self)
+        if self.ended and not late:
+            late.append(1)
+            self.services.discovered.set()
+    real = Know.discover
+
+    def discover(self):
+        flag = self.sv.discovered
+        self.sv.discovered = type("Quiet", (), {"set": lambda s: None, "is_set": lambda s: False})()
+        real(self)
+        self.sv.discovered = flag
+        Session.ended = True
+    monkeypatch.setattr(Session, "ended", False, raising=False)
+    monkeypatch.setattr(Session, "_learn", end_after)
+    monkeypatch.setattr(Know, "discover", discover)
+    r = replay()
+    r.deliver(*E["p1-mail"])
+    assert until(lambda: r.mails("p1_cto")) and "$4000" in r.mails("p1_cto")[0]

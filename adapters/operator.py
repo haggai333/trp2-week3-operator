@@ -214,6 +214,9 @@ class Session:
                     if sv.tools is None and time.monotonic() >= next_try:
                         next_try = time.monotonic() + 5
                         self._read_tools()
+                    ready = sv.discovered.is_set()             # read once, before learning: what is found after this point waits for the next round
+                    if self.know:
+                        self._learn()                          # first, so that nobody is asked for what is known by now
                     if (sig := sv.signature()) != seen or time.monotonic() >= next_resume:
                         if sig != seen and sv.tools is not None:
                             next_people = 0.0
@@ -230,17 +233,15 @@ class Session:
                             threading.Thread(target=self.know.discover, daemon=True, name="discovery").start()
                         else:
                             sv.discovered.set()
-                    if self.know:
-                        self._learn()
-                        if self.new_questions:
-                            self.new_questions = False
-                            self._brief_step(w)
+                    if self.new_questions:
+                        self.new_questions = False
+                        self._brief_step(w)
                     if time.monotonic() >= next_poll and sv.people_loaded:
                         next_poll = time.monotonic() + 10
                         sv.poll_inbox()
                         with contextlib.suppress(ServiceDown, ServiceTimeout):
                             sv.poll_approvals()
-                    if sv.discovered.is_set() or (begun and time.monotonic() - begun > DISCOVERY_WAIT_S):
+                    if ready or (begun and time.monotonic() - begun > DISCOVERY_WAIT_S):
                         w.rt.tick()
                     else:                                      # opt-outs take effect at once; answers wait for what we may say
                         w.rt.ingest()

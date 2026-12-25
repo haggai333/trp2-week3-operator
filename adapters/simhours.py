@@ -626,7 +626,7 @@ class SimHoursServices:
         for x in rows:
             t = parse_time(x.get("text") or x["id"]) if isinstance(x.get("text") or x["id"], str) else None
             if (t is None or t > self.clock.now()) and x.get("open") is not False and str(x.get("open")).lower() not in ("booked", "taken", "busy", "false"):
-                out.append({"id": str(x["id"]), "text": in_words(x.get("text") or x["id"])})
+                out.append({"id": str(x["id"]), "text": in_words(x.get("text") or x["id"]), "t": t})
         return out
 
     def owners(self) -> list[str]:
