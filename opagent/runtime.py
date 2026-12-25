@@ -35,10 +35,10 @@ class Crash(BaseException):
 
 
 class Runtime:
-    def __init__(self, store, services, registry, model, clock, trace, crash_at: str | None = None):
+    def __init__(self, store, services, registry, model, clock, trace, crash_at: str | None = None, plan_hour: int = 8):
         from .policy import Policy
         self.store, self.services, self.registry, self.model = store, services, registry, model
-        self.clock, self.trace, self.crash_at = clock, trace, crash_at
+        self.clock, self.trace, self.crash_at, self.plan_hour = clock, trace, crash_at, plan_hour
         self.policy = Policy(store, registry, services, clock)
 
     # ------------------------------------------------------------ kill switch
@@ -87,6 +87,24 @@ class Runtime:
                 return
             if ev["kind"] == "approval_decided":
                 s.add_job(f"decision:{ev['approval']}", "decision", None, now, {"approval": ev["approval"]})
+            elif ev["kind"] == "noted":
+                self.trace.step(trigger=f"event:{ev['id']}", agent=None, action="receive", decision="noted", reason="the owner's answer about a missing tool")
+            elif ev["kind"] == "delivery_updated":
+                o, st = s.one("SELECT * FROM orders WHERE id=?", ev["order"]), ev["status"]
+                if not o:
+                    s.tell_owner(now, "unknown order", None, "A delivery update came for an order that is not in the records")
+                elif st["state"] in ("delivered", "failed"):
+                    s.add_job(f"track:{o['id']}:event:{ev['id']}", "track", o["prospect"], now, {"order": o["id"], "status": st})
+                self.trace.step(trigger=f"event:{ev['id']}", agent=None, prospect=o and o["prospect"], action="receive", decision="queued" if o else "handed to owner",
+                                reason=f"delivery update: {st['state']}"[:100])
+            elif ev["kind"] == "call_updated":
+                known = ev["prospect"] and s.prospect(ev["prospect"])
+                if known:
+                    s.add_job(f"call_change:{ev['id']}", "call_change", ev["prospect"], now, {"off": ev["off"], "state": ev["state"]})
+                else:
+                    s.tell_owner(now, "unknown call", None, "A call update came for a call that is not in the records")
+                self.trace.step(trigger=f"event:{ev['id']}", agent=None, prospect=ev["prospect"] if known else None, action="receive",
+                                decision="queued" if known else "handed to owner", reason=f"call update: {ev['state']}"[:100])
             elif ev["kind"] == "reply":
                 a = s.one("SELECT prospect FROM addresses WHERE address=?", ev["from"].strip().lower())
                 if not a:
@@ -179,7 +197,7 @@ class Runtime:
             self.ingest()
             self._report_old_quotes()
             day, now = day_of(self.clock.now()), self.clock.now()
-            if now % DAY >= 8 * HOUR and self.store.get("planned_day") != day:
+            if now % DAY >= self.plan_hour * HOUR and self.store.get("planned_day") != day:
                 found = self.candidates()
                 if found:
                     self.store.add_job(f"plan:{day}", "plan", None, now, {"candidates": found})
@@ -390,6 +408,18 @@ class Runtime:
                 back = False
         return back
 
+    def _job_call_change(self, job):
+        """A call that is off frees the booking, so the prospect can choose another time. Anything else is told to the owner."""
+        pid, now = job["subject"], self.clock.now()
+        self.store.tell_owner(now, "call update", pid, f"The call is now: {job['data']['state']}")
+        if job["data"]["off"] and self.store.prospect(pid)["state"] == "call_booked":
+            self.services.pipeline_update(f"{pid}:in_conversation:{job['id']}", pid, "in_conversation", "the call is off")
+            with self.store.tx():
+                self.store.run("DELETE FROM control WHERE key IN (?,?)", f"call:{pid}", f"wants:{pid}")
+                self.store.put(f"calls_off:{pid}", (self.store.get(f"calls_off:{pid}") or 0) + 1)
+                self.store.set_state(pid, "in_conversation", now, "the call is off")
+        self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="call update", tier=2, tier_name=TIERS[2], decision="allowed", reason=job["data"]["state"][:100])
+
     def _job_track(self, job):
         o = self.store.one("SELECT * FROM orders WHERE id=?", job["data"]["order"])
         st = job["data"].get("status") or self.services.order_status(o["id"])
@@ -398,7 +428,7 @@ class Runtime:
             self._agent(job, "pilot", f"order_status {o['id']}", {"order_state": {**st, "product": o["product"]}})
             self.store.run("UPDATE orders SET state=? WHERE id=?", st["state"], o["id"])
         if st["state"] not in ("delivered", "failed"):
-            n = int(job["id"].rsplit(":", 1)[1]) + 1
+            n = int(job["id"].rsplit(":", 1)[1]) + 1           # an update that came as an event is always a final state
             self.store.add_job(f"track:{o['id']}:{n}", "track", job["subject"], self.clock.now() + DAY, {"order": o["id"]})
 
     # ------------------------------------------------------------ sending (the only way a message leaves)
@@ -570,7 +600,8 @@ class Runtime:
             self.store.put(f"wants:{pid}", slot["id"])
             self._send(pid, f"{job['id']}:{i}", f"{slot['text']} is open. Before I book it, could you tell me " + ", ".join(ask) + "?", None, agent["id"], job["id"])
             return "stop"
-        if slot and self.services.book(f"{pid}:call", slot["id"], pid):
+        off = self.store.get(f"calls_off:{pid}")               # a new call after one that fell through is a new step
+        if slot and self.services.book(f"{pid}:call" + (f":{off}" if off else ""), slot["id"], pid):
             self.store.put(f"call:{pid}", {"job": job["id"], "text": slot["text"]})
             self._state(pid, "call_booked", job["id"], slot["text"])
             return None

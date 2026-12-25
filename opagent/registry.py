@@ -1,7 +1,7 @@
 """Registries: owner, products and agents. An entry that fails its schema is never returned to a caller."""
 from __future__ import annotations
 
-import copy, json
+import copy, json, os
 from pathlib import Path
 
 import yaml
@@ -55,6 +55,34 @@ class Registry:
         if entry is None:
             raise ValueError(f"owner entry is invalid: {self.rejected['owner.yaml']}")
         return entry
+
+    def change(self, prices: dict | None = None, rules: dict | None = None):
+        """The owner's side: write new prices and rules. Everything is checked first, so a wrong change changes nothing.
+        prices = {product: {price name: usd}}; the name None means the product's only price."""
+        todo = []
+        for pid, new in (prices or {}).items():
+            entry = self.products().get(pid)
+            if not entry:
+                raise ValueError(f"unknown product {pid}")
+            for name, usd in new.items():
+                if name is None and len(entry["prices"]) == 1:
+                    name = next(iter(entry["prices"]))
+                if name not in entry["prices"]:
+                    raise ValueError(f"{pid} has no price named {name}")
+                entry["prices"][name]["usd"] = usd
+            entry["price_version"] += 1
+            todo.append(("product", self.base / "products" / f"{pid}.yaml", entry))
+        if rules:
+            entry = self.owner()
+            entry["rules"].update(rules)
+            todo.append(("owner", self.base / "owner.yaml", entry))
+        for kind, _, entry in todo:
+            for e in self._validators[kind].iter_errors(entry):
+                raise ValueError(e.message)
+        for _, path, entry in todo:                            # replaced in one step: a reader never sees half a file
+            tmp = path.with_suffix(".new")
+            tmp.write_text(yaml.safe_dump(entry, sort_keys=False, allow_unicode=True))
+            os.replace(tmp, path)
 
     def _all(self, kind: str, folder: str) -> dict[str, dict]:
         found = (self._read(kind, p) for p in sorted((self.base / folder).glob("*.yaml")))

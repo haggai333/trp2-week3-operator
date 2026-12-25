@@ -42,7 +42,7 @@ def ep(tmp_path):
 
 def test_health_needs_no_token_and_shows_no_private_data(ep):
     code, h = call(ep, "/health", token=None)
-    assert code == 200 and h["status"] == "ok" and h["sim_hours_contract"] == "not read"
+    assert code == 200 and h["status"] == "ok"
     assert "ann" not in json.dumps(h) and TOKEN not in json.dumps(h)
 
 
@@ -76,11 +76,3 @@ def test_it_refuses_to_start_openly_or_without_a_token(tmp_path):
     for kw in ({"host": "0.0.0.0", "token": TOKEN}, {"token": ""}):
         with pytest.raises(SystemExit):
             Endpoint(tmp_path, port=0, **kw)
-
-
-def test_the_sim_hours_format_refuses_until_the_contract_is_mapped(tmp_path):
-    e = Endpoint(tmp_path, TOKEN, port=0, every=0.05, fmt="simhours").start()
-    try:
-        assert call(e, "/events", {"anything": 1})[0] == 501
-    finally:
-        e.stop()

@@ -187,6 +187,9 @@ class Policy:
         body, product = a.get("body") or "", self.registry.products().get(a.get("product"))
         if not body.strip() or not product:
             return Decision(4, False, "empty body or unknown product")
+        hold = self._price_hold()
+        if hold and ("{price:" in body or MONEY.search(body)):
+            return Decision(3, False, hold, 4)
         claims = {c["id"] for c in product["claims"]}
         limits = {n["id"] for n in product["limits"]}
         for tag, val in re.findall(r"\{(\w+):?([^}]*)\}", body):
@@ -202,6 +205,10 @@ class Policy:
         if UNPROVEN.search(body):
             return Decision(4, False, "claims something without evidence", 7)
         return None
+
+    def _price_hold(self) -> str | None:
+        """Set while the owner has changed something that is not in the registry yet (adapters/simhours.py)."""
+        return getattr(self.services, "price_hold", lambda: None)()
 
     def _send_reply(self, a, pid, job):
         return self._body(a, pid) or Decision(2, True, "reply with registry prices and evidence ids only", 7)
@@ -240,6 +247,8 @@ class Policy:
         used = self.store.one("SELECT id FROM orders WHERE approval=? AND prospect!=?", ap["id"], pid)
         if used:
             return Decision(4, False, "the approval was already used", 9)
+        if hold := self._price_hold():
+            return Decision(3, False, hold, 9)
         product = self.registry.products().get(ap["payload"].get("product"))
         if not product:
             return Decision(4, False, "unknown product")

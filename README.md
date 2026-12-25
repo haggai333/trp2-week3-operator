@@ -13,10 +13,23 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m salesweek.score runs/try1                  # score the run against GOAL.md, from stored facts
 .venv/bin/python -m salesweek.results runs/try1 --out runs/try1/RESULTS.md
 OPAGENT_ENDPOINT_TOKEN=<16+ characters> .venv/bin/python -m adapters.http_endpoint --folder runs/http    # local endpoint, GET /health
+.venv/bin/python scripts/contract_selftest.py                  # a fake Sim Hours calls the agent; fake model, no key
 .venv/bin/python scripts/measure_kill_switch.py                # stop time of the kill switch
 .venv/bin/python scripts/secret_scan.py                        # before every push
 ```
 `--model live` needs `GROQ_API_KEY` and, as the fallback, `OPENROUTER_API_KEY` in `.env`. Both serve the open model `gpt-oss-120b`.
+
+## Run with Sim Hours (relay)
+Sim Hours calls five tools of this agent: `describe`, `start_session`, `deliver`, `status` and `stop` ([docs/operator-contract.md](docs/operator-contract.md)).
+The agent connects out to Sim Hours' relay, so no public URL is needed.
+```bash
+# .env needs SIMHOURS_RELAY_KEY (shown when the endpoint is registered with the relay transport), and the model keys above.
+# Optional: SIMHOURS_RELAY_URL (default https://simhours.10academy.org/api/mcp/relay), RELAY_POLLERS (default and maximum 3).
+.venv/bin/python -m adapters.relay --model live
+```
+It is ready when it prints `listening on the relay`. Run only one at a time, and do not restart it during a run: the world token is kept in memory only.
+- State and full logs go to `runs/simhours/` (not committed). The world's tool list and the field names of each event go to `traces/simhours/<run>/`.
+- `config/world_tools.json` maps our actions to the world's tools. **All tool names in it are still empty, because no real list has been seen, so the agent writes nothing to the world yet.** The file is read again when it changes, so it can be filled in while the agent runs.
 
 ## Where things are
 | Path | What |
@@ -24,7 +37,7 @@ OPAGENT_ENDPOINT_TOKEN=<16+ characters> .venv/bin/python -m adapters.http_endpoi
 | `GOAL.md`, `OFFER.md`, `RULES.md`, `owner/script.yaml` | The goal, the offer, the owner's rules and the scripted owner |
 | `registries/` | Owner, products and agents, checked against schemas |
 | `opagent/` | The executor, context assembly, policy check, store, models |
-| `adapters/` | The interface to the outside, the local sandbox, and Sim Hours (not connected) |
+| `adapters/` | The interface to the outside, the local sandbox, and Sim Hours: `relay.py` (transport), `operator.py` (the five tools), `simhours.py` (the world) |
 | `market/` | 30 simulated prospect teams and the rules by which they answer |
 | `evals/` | Cases, raw results per version, generated summary |
 | `forecasts/`, `RESULTS.md` | The forecast pushed before the official week, the result, and the two compared |
@@ -33,4 +46,5 @@ OPAGENT_ENDPOINT_TOKEN=<16+ characters> .venv/bin/python -m adapters.http_endpoi
 
 ## Own parts and credits
 Written by Haggai Alehegn with Claude Code (Anthropic) as a coding assistant; see the commit trailers. No agent framework is used.
-Libraries: `httpx`, `jsonschema`, `PyYAML`, `python-dotenv`, `pytest`. Model providers for live runs: Groq and OpenRouter. Sim Hours is 10 Academy's platform.
+Reused from the [Week 2 harness](https://github.com/haggai333/trp2-week2-harness): `adapters/mcpconn.py` (unchanged), `adapters/redact.py` and the relay client in `adapters/relay.py` (new handlers; its header lists the changes).
+Libraries: `mcp`, `httpx`, `jsonschema`, `PyYAML`, `python-dotenv`, `pytest`. Model providers for live runs: Groq and OpenRouter. Sim Hours is 10 Academy's platform.

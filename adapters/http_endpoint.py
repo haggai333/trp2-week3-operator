@@ -1,11 +1,11 @@
-"""HTTP endpoint for the agent: python -m adapters.http_endpoint --folder runs/http [--port 8765] [--model fake|live] [--format local|simhours]
+"""HTTP endpoint for the agent: python -m adapters.http_endpoint --folder runs/http [--port 8765] [--model fake|live]
 
 GET  /health   no token. 200 while the worker thread runs, 503 when it does not. Holds no names, messages or keys.
 POST /events   needs "Authorization: Bearer <token>". Stores one event and answers 202; the worker handles it afterwards.
 
 It listens on this machine only (127.0.0.1) and refuses any other address: no public tunnel is opened here.
---format local is our own event form, for tests: {"id", "from", "body"}. --format simhours goes through adapters/simhours.py, which
-refuses until the operator contract is mapped. Everything that goes out still goes to the local sandbox, never to Sim Hours.
+For tests only. An event has our own form, {"id", "from", "body"}, and everything that goes out goes to the local sandbox.
+Sim Hours reaches the agent through adapters/relay.py, not through this endpoint.
 The token comes from the environment variable OPAGENT_ENDPOINT_TOKEN, and the endpoint does not start without it."""
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from opagent.clock import HOUR
 from opagent.local import Local
 from opagent.models import FakeModel, LiveModel
 
-from . import simhours
 from .sandbox import Sandbox
 
 MAX_BYTES = 64_000
@@ -41,9 +40,6 @@ def local_event(payload: dict) -> dict:
     return {"kind": "reply", **{k: payload.get(k) for k in ("id", "from", "body")}}
 
 
-FORMATS = {"local": local_event, "simhours": simhours.read_event}
-
-
 def check(ev: dict) -> str | None:
     for field, longest in (("id", 200), ("from", 320), ("body", 20_000)):
         v = ev.get(field)
@@ -53,12 +49,12 @@ def check(ev: dict) -> str | None:
 
 
 class Endpoint:
-    def __init__(self, folder, token: str, model=None, host="127.0.0.1", port=8765, fmt="local", every: float = 0.5, setup=None):
+    def __init__(self, folder, token: str, model=None, host="127.0.0.1", port=8765, every: float = 0.5, setup=None):
         if host not in LOCAL_ONLY:
             raise SystemExit("this endpoint listens on this machine only")
         if len(token or "") < 16:
             raise SystemExit("set OPAGENT_ENDPOINT_TOKEN to a secret of at least 16 characters")
-        self.folder, self.token, self.model, self.read, self.every, self.setup = Path(folder), token, model or FakeModel(), FORMATS[fmt], every, setup
+        self.folder, self.token, self.model, self.read, self.every, self.setup = Path(folder), token, model or FakeModel(), local_event, every, setup
         self.folder.mkdir(parents=True, exist_ok=True)
         self.clock = RealTime(self.folder)
         self.stop_flag, self.ready = threading.Event(), threading.Event()
@@ -99,7 +95,7 @@ class Endpoint:
         return (200 if up else 503), {
             "status": "ok" if up and not self.last_error else "failing" if up else "down", "version": VERSION, "model": self.model.label, "worker_running": up,
             "seconds_since_last_tick": None if self.last_tick is None else round(time.monotonic() - self.last_tick, 1),
-            "kill_switch": self.killed, "last_error": self.last_error, "sim_hours_contract": "mapped" if simhours.TOOLS and simhours.INBOUND else "not read"}
+            "kill_switch": self.killed, "last_error": self.last_error}
 
     def _handler(self):
         ep = self
@@ -136,10 +132,7 @@ class Endpoint:
                         raise ValueError
                 except ValueError:
                     return self.answer(400, {"error": "the body is not a JSON object"})
-                try:
-                    ev = ep.read(payload)
-                except simhours.ContractNotRead as e:
-                    return self.answer(501, {"error": str(e)})
+                ev = ep.read(payload)
                 if bad := check(ev):
                     return self.answer(400, {"error": bad})
                 ep.store(ev)
@@ -168,9 +161,8 @@ if __name__ == "__main__":
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--model", choices=("fake", "live"), default="fake")
-    ap.add_argument("--format", choices=FORMATS, default="local")
     a = ap.parse_args()
-    ep = Endpoint(a.folder, os.environ.get("OPAGENT_ENDPOINT_TOKEN", ""), FakeModel() if a.model == "fake" else LiveModel(), a.host, a.port, a.format).start()
+    ep = Endpoint(a.folder, os.environ.get("OPAGENT_ENDPOINT_TOKEN", ""), FakeModel() if a.model == "fake" else LiveModel(), a.host, a.port).start()
     print(f"listening on http://{a.host}:{ep.port}  (local only)", flush=True)
     try:
         while ep.worker.is_alive():

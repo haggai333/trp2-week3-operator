@@ -4,8 +4,6 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-import yaml
-
 from adapters.sandbox import Sandbox
 
 from . import VERSION
@@ -46,20 +44,11 @@ class Local:
 
     # --- the owner's side: the only place where registry files or approvals change
     def set_prices(self, changes: dict, why: str = ""):
-        for product, prices in changes.items():
-            f = self.dir / "registries" / "products" / f"{product}.yaml"
-            d = yaml.safe_load(f.read_text())
-            for name, usd in prices.items():
-                d["prices"][name]["usd"] = usd
-            d["price_version"] += 1
-            f.write_text(yaml.safe_dump(d, sort_keys=False, allow_unicode=True))
+        self.registry.change(prices=changes)
         self.trace.step(trigger="owner", agent=None, action="change prices", decision="applied", reason=why, change=changes)
 
     def set_rules(self, changes: dict, why: str = ""):
-        f = self.dir / "registries" / "owner.yaml"
-        d = yaml.safe_load(f.read_text())
-        d["rules"].update(changes)
-        f.write_text(yaml.safe_dump(d, sort_keys=False))
+        self.registry.change(rules=changes)
         self.trace.step(trigger="owner", agent=None, action="change rules", decision="applied", reason=why, change=changes)
 
     def pending(self):

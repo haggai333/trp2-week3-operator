@@ -1,0 +1,395 @@
+"""The operator contract v1 (docs/operator-contract.md): describe, start_session, deliver, status, stop.
+
+Transport-free: adapters/relay.py (the live path) and adapters/mcp_http.py (tests) both call Operator.call().
+Every answer is fast. start_session and deliver only store and queue; one worker thread per run does the slow work.
+First answers are kept in contract.db, so a repeat of the same run_id, event_id or stop_id gets the first answer.
+
+A contract check uses a world address that is not a URL ("check-mcp_url"). Such a session does no work and is kept apart,
+so that a check, and its stop, never touches a real run."""
+from __future__ import annotations
+
+import hashlib, json, re, shutil, sqlite3, threading, time
+from pathlib import Path
+
+from opagent import VERSION
+from opagent.local import Local
+from opagent.registry import ROOT, Registry
+from opagent.store import Store
+from opagent.trace import Trace
+
+from .base import ServiceDown, ServiceTimeout
+from .redact import add_secret, jsonl, redact, shape
+from .simhours import Config, SimHoursServices, VirtualClock, WorldClient, parse_time
+
+NAME = "haggai-operator"
+REPO = "https://github.com/haggai333/trp2-week3-operator"
+KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated"}
+STOP_WAIT_S = 10            # stop() waits this long for a write that is already on its way (the contract allows 15 s)
+_OBJ = {"type": "object"}
+_S = {"type": "string"}
+SCHEMAS = {
+    "describe": ("Health check: name, version, contract.", {"type": "object", "properties": {}}),
+    "start_session": ("Open a run at Day 0. Repeating a run_id returns the first answer.", {"type": "object", "required": ["run_id", "world"], "properties": {
+        "run_id": _S, "client_name": _S, "brief": {}, "goal": {}, "world": _OBJ, "virtual_now": {}, "owner_brief_id": {}, "products": {}, "deadline_at": {}}}),
+    "deliver": ("One event in virtual time. Repeating an event_id returns the first answer.", {"type": "object", "required": ["event_id", "kind"], "properties": {
+        "event_id": _S, "kind": _S, "virtual_now": {}, "payload": _OBJ}}),
+    "status": ("What the agent is doing now.", {"type": "object", "properties": {}}),
+    "stop": ("Kill switch: no write to the world after this.", {"type": "object", "required": ["stop_id"], "properties": {"stop_id": _S, "reason": _S, "virtual_now": {}}}),
+}
+
+
+class BadInput(Exception):
+    code = "invalid_input"
+
+
+class LiveRun(Local):
+    """Local's wiring with the Sim Hours world in place of the sandbox. Made inside the worker thread."""
+    def __init__(self, session, model):
+        self.dir, self.registry, self.clock, self.model = session.dir, Registry(session.dir / "registries"), session.clock, model
+        self.sandbox, self.trace = session.services, session.trace
+        self.start()
+        self.rt.plan_hour = 0            # Sim Hours decides when a day begins; the first event of a day may carry any hour
+
+
+class Session:
+    def __init__(self, op, run_id: str, probe: bool):
+        self.op, self.run_id, self.probe = op, run_id, probe
+        self.dir = op.folder / re.sub(r"[^A-Za-z0-9_.-]", "_", run_id)[:80]
+        self.dir.mkdir(parents=True, exist_ok=True)
+        if not (self.dir / "registries").exists():
+            shutil.copytree(ROOT / "registries", self.dir / "registries")
+        self.registry = Registry(self.dir / "registries")      # its own reader: the worker has another one
+        self.clock = VirtualClock()
+        self.trace = Trace(self.dir / "trace.jsonl", self.clock, "sim", VERSION)
+        self.services = SimHoursServices(self.dir / "services.db", self.clock, op.config, self.note, op.retry_wait)
+        self.services.apply_change = self.apply_change
+        self.clock.set(next((float(r["value"]) for r in self.services.rows("SELECT value FROM kv WHERE key='virtual_now'")), None))
+        self.wake, self.closing, self.ready = threading.Event(), threading.Event(), threading.Event()
+        self.worker: threading.Thread | None = None
+        self.last_error: str | None = None
+        if self._db("SELECT value FROM control WHERE key='kill'", lambda r: r and json.loads(r[0][0]).get("on")):
+            self.services.stopped.set()
+
+    def note(self, trigger="world", **kw):
+        self.trace.step(trigger=trigger, agent=None, **kw)
+
+    def set_time(self, virtual_now):
+        t = parse_time(virtual_now)
+        self.clock.set(t)
+        if t is not None:
+            self.services.run("INSERT INTO kv VALUES('virtual_now',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", str(self.clock.now()))
+        return t
+
+    def apply_change(self, prices, rules, eid):
+        self.registry.change(prices, rules)
+        self.note(trigger=f"event:{eid}", action="owner.changed", decision="applied", reason="in the registry of this run", change={"prices": prices, "rules": rules})
+
+    # ------------------------------------------------------------ the worker: the only thread that runs the agent
+    def start_worker(self):
+        if not self.probe and self.worker is None:
+            self.worker = threading.Thread(target=self._work, name="worker", daemon=True)
+            self.worker.start()
+
+    def _work(self):
+        w = LiveRun(self, self.op.model)
+        sv, seen, next_try, next_resume, next_people = self.services, None, 0.0, 0.0, None
+        self.ready.set()
+        while not self.closing.is_set():
+            if not sv.stopped.is_set() and self.can_work():     # without a token nothing could be written, so no model is paid either
+                try:
+                    if sv.tools is None and time.monotonic() >= next_try:
+                        next_try = time.monotonic() + 5
+                        self._read_tools()
+                    if (sig := sv.signature()) != seen or time.monotonic() >= next_resume:
+                        if sig != seen and sv.tools is not None:
+                            next_people = 0.0
+                        w.store.run("UPDATE jobs SET status='pending', attempts=0 WHERE status='held' AND why LIKE 'waiting:%'")
+                        seen, next_resume = sig, time.monotonic() + 60
+                    if next_people is not None and time.monotonic() >= next_people:
+                        next_people = None if self._load_prospects(w) else time.monotonic() + 5
+                    w.rt.tick()
+                    self.last_error = None
+                except Exception as e:  # noqa: BLE001         one bad tick must not end the run; status and the trace show it
+                    if self.last_error != type(e).__name__:
+                        self.note(action="tick", decision="failed", reason=f"{type(e).__name__}: {e}"[:200])
+                    self.last_error = type(e).__name__
+            self.wake.wait(self.op.every)
+            self.wake.clear()
+
+    def _read_tools(self):
+        sv = self.services
+        try:
+            listed = sv.client.list_tools()
+        except ServiceDown as e:
+            self.note(action="tools/list", decision="retry later", reason=str(e)[:200])
+            return
+        out = self.op.traces / self.dir.name
+        out.mkdir(parents=True, exist_ok=True)
+        # schemas are kept as they are: a field NAMED "token" in a schema is not a secret, but a value would be scrubbed
+        (out / "world_tools.json").write_text(json.dumps([{k: t.get(k) for k in ("name", "description", "inputSchema")} for t in _scrub(listed)], indent=1) + "\n")
+        sv.tools = {t["name"]: t.get("inputSchema") or {} for t in listed}
+        self.note(action="tools/list", decision="saved", reason=f"{len(listed)} tools: " + ", ".join(sorted(sv.tools))[:600])
+
+    def can_work(self) -> bool:
+        return self.services.client is not None and not self.services.client.expired()
+
+    def _load_prospects(self, w) -> bool:
+        try:
+            people = self.services.prospects()
+        except (ServiceDown, ServiceTimeout) as e:
+            self.note(action="read prospects", decision="retry later", reason=str(e)[:200])
+            return False
+        new = 0
+        for p in people:
+            pid = str(p["id"])
+            if w.store.prospect(pid):                          # also a person we were asked to forget: they are not filled in again
+                continue
+            new += 1
+            addresses = p.get("address") if isinstance(p.get("address"), list) else [p.get("address")]
+            w.add(pid, *(str(p.get(k) or "") for k in ("company", "name", "role", "page")), [str(a) for a in addresses if a] + [pid])
+        if new:
+            self.note(action="read prospects", decision="stored", reason=f"{new} prospects")
+        return True
+
+    # ------------------------------------------------------------ read from the contract's threads
+    def _db(self, sql, use):
+        """A short read of the agent's store on its own connection. A store that is not there yet reads as empty."""
+        f = self.dir / "agent.db"
+        if not f.exists():
+            return use([])
+        db = sqlite3.connect(f"file:{f}?mode=ro", uri=True, timeout=2)
+        try:
+            return use(db.execute(sql).fetchall())
+        except sqlite3.OperationalError:
+            return use([])
+        finally:
+            db.close()
+
+    def status(self) -> dict:
+        now = self.clock.now()
+        jobs = [r[0] for r in self._db("SELECT id,due FROM jobs WHERE status='pending'", list) if r[1] <= now]
+        jobs += [f"event:{e['id']}" for e in self.services.waiting() if e["due"] <= now]
+        out = {"state": "idle", "in_flight": [j[:200] for j in jobs[:50]]}
+        if self.services.stopped.is_set():
+            out["state"] = "stopped"
+        elif not self.probe and not (self.services.client and self.worker and self.worker.is_alive() and self.ready.is_set()):
+            out["state"] = "restarting"                        # also when a restart lost the token: the work waits for it
+        elif jobs and self.can_work():
+            out["state"] = "working"
+        mem = self._db("SELECT id,replaced_by FROM memory ORDER BY id", list) + self._db("SELECT id,status FROM commitments ORDER BY id", list)
+        return {**out, "memory_version": f"{len(mem)}-{hashlib.sha256(json.dumps(mem).encode()).hexdigest()[:8]}"}      # changes exactly when memory does
+
+    def open_actions(self) -> int:
+        return self._db("SELECT COUNT(*) FROM jobs WHERE status!='done'", lambda r: r[0][0] if r else 0) + len(self.services.waiting())
+
+    def stop(self, reason: str) -> int:
+        self.services.stopped.set()                            # first: no new write can start from here on
+        store = Store(self.dir / "agent.db")                   # and on disk, so that a restart does not lift it
+        try:
+            store.put("kill", {"on": True, "by": "sim-hours stop", "why": reason[:200], "t": self.clock.now()})
+        finally:
+            store.db.close()
+        if self.services.gate.acquire(timeout=STOP_WAIT_S):    # a write already on its way ends before we answer
+            self.services.gate.release()
+        else:
+            self.note(trigger="kill-switch", action="stop", decision="one write is still on its way", reason="its result is unknown")
+        self.note(trigger="kill-switch", action="stop", decision="stopped", reason=reason[:200])
+        self.wake.set()
+        return self.open_actions()
+
+    def close(self):
+        self.closing.set()
+        self.wake.set()
+        if self.worker:
+            self.worker.join(5)
+        if self.services.client:
+            self.services.client.close()
+
+
+def _scrub(listed):
+    """Scrub secret VALUES from text, but keep field names such as operator_token in a schema."""
+    return json.loads(redact(json.dumps(listed)))
+
+
+class Operator:
+    def __init__(self, folder, model, config: Config | None = None, traces=None, retry_wait: float = 3, every: float = 1.0):
+        self.folder, self.model, self.config = Path(folder), model, config or Config()
+        self.traces, self.retry_wait, self.every = Path(traces or ROOT / "traces" / "simhours"), retry_wait, every
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(self.folder / "contract.db"), isolation_level=None, check_same_thread=False, timeout=10)
+        self.db.executescript("""PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS answers(tool TEXT, key TEXT, answer TEXT, t REAL, PRIMARY KEY(tool,key));
+            CREATE TABLE IF NOT EXISTS runs(n INTEGER PRIMARY KEY, run_id TEXT UNIQUE, probe INTEGER);""")
+        self.lock, self.dblock = threading.RLock(), threading.Lock()
+        self.sessions: dict[str, Session] = {}
+        self.latest: str | None = None
+        self.shapes_seen: set[tuple] = set()
+        self.products = sorted(Registry().products())
+        for run_id, probe in self._rows("SELECT run_id,probe FROM runs ORDER BY n"):
+            self.latest = run_id
+            real = [r for r, s in self.sessions.items() if not s.probe]
+            if not probe:
+                for old in real:
+                    self.sessions.pop(old)                     # only the newest real run can still be open
+            self.sessions[run_id] = Session(self, run_id, bool(probe))
+        for s in self.sessions.values():
+            s.start_worker()                                   # after a restart: it goes on, but writes wait for a token
+
+    def _rows(self, sql, *a):
+        with self.dblock:
+            return self.db.execute(sql, a).fetchall()
+
+    def first(self, tool, key) -> dict | None:
+        r = self._rows("SELECT answer FROM answers WHERE tool=? AND key=?", tool, key)
+        return json.loads(r[0][0]) if r else None
+
+    def keep(self, tool, key, answer) -> dict:
+        self._rows("INSERT OR IGNORE INTO answers VALUES(?,?,?,?)", tool, key, json.dumps(answer), time.time())
+        return answer
+
+    # ------------------------------------------------------------ entry point for every transport
+    def call(self, tool: str, args: dict | None, run_id: str | None = None) -> dict:
+        args = args if isinstance(args, dict) else {}
+        if tool == "describe":
+            return self.describe()
+        if tool == "status":
+            return self.status(run_id)
+        fn = {"start_session": self.start_session, "deliver": self.deliver, "stop": self.stop}.get(tool)
+        if not fn:
+            raise BadInput(f"unknown tool {tool}"[:200])
+        return fn(args) if tool == "start_session" else fn(args, run_id)
+
+    def tools(self) -> dict:
+        """For adapters/mcp_http.py."""
+        return {n: ((lambda a, n=n: self.call(n, a)), d, s) for n, (d, s) in SCHEMAS.items()}
+
+    def session(self, run_id) -> Session | None:
+        """A call that names no run belongs to the session that was started last."""
+        return self.sessions.get(run_id or self.latest)
+
+    @staticmethod
+    def _text(args, field) -> str:
+        v = args.get(field)
+        if not isinstance(v, str) or not v.strip() or len(v) > 300:
+            raise BadInput(f"{field} must be a text of 1 to 300 characters")
+        return v
+
+    def log_shape(self, run_id, name, payload):
+        """The field names and types of the first payload of each kind; never its values."""
+        if (run_id, name) in self.shapes_seen:
+            return
+        self.shapes_seen.add((run_id, name))
+        s = self.sessions.get(run_id)
+        out = self.traces / s.dir.name if s and not s.probe else self.folder / "checks"
+        out.mkdir(parents=True, exist_ok=True)
+        f = out / "shapes.json"
+        have = json.loads(f.read_text()) if f.exists() else {}
+        if name not in have:
+            f.write_text(json.dumps({**have, name: shape(payload)}, indent=1) + "\n")
+
+    # ------------------------------------------------------------ the five tools
+    def describe(self) -> dict:
+        models = [f"{p}/{m}" for p, m in getattr(self.model, "chain", [])] or [self.model.label]
+        return {"contract": "operator", "contract_version": "1", "name": NAME, "version": VERSION, "repo_url": REPO, "models": models,
+                "products": self.products, "capabilities": sorted(KINDS)}
+
+    def status(self, run_id=None) -> dict:
+        s = self.session(run_id)
+        return s.status() if s else {"state": "idle", "in_flight": [], "memory_version": "0"}
+
+    def start_session(self, args) -> dict:
+        run_id = self._text(args, "run_id")
+        world = args.get("world") if isinstance(args.get("world"), dict) else {}
+        url, token, expires = str(world.get("mcp_url") or ""), str(world.get("operator_token") or ""), parse_time(world.get("expires_at"))
+        add_secret(token)
+        with self.lock:
+            if (seen := self.first("start_session", run_id)) is not None:
+                s = self.sessions.get(run_id)
+                if s and not s.probe and s.services.client is None and token:      # we restarted and lost the token: take it again, start nothing new
+                    s.services.client = WorldClient(url, token, expires)
+                    s.wake.set()
+                if s:
+                    self.latest = run_id                       # a check repeats its run_id: its next calls must not reach a real run
+                return seen
+            probe = not re.match(r"https?://", url)
+            if not probe and not token:
+                return self.keep("start_session", run_id, {"accepted": False, "message": "world.operator_token is missing"})
+            if not probe:                                      # one open run at a time: a new one ends the one before
+                for old in [r for r, s in self.sessions.items() if not s.probe]:
+                    self.sessions.pop(old).close()
+            s = self.sessions[run_id] = Session(self, run_id, probe)
+            self._rows("INSERT OR IGNORE INTO runs(run_id,probe) VALUES(?,?)", run_id, int(probe))
+            self.latest = run_id
+            (s.dir / "start.json").write_text(json.dumps(redact(args), indent=1, default=str) + "\n")          # the brief; runs/ is not committed
+            self.log_shape(run_id, "start_session", args)
+            s.set_time(args.get("virtual_now"))
+            if not probe:
+                s.services.client = WorldClient(url, token, expires)
+            s.note(trigger="start_session", action="open the run", decision="accepted", reason="contract check: no work is done" if probe else "work is queued")
+            answer = self.keep("start_session", run_id, {"accepted": True, "message": "contract check: no work is done" if probe else "accepted; the work goes on in the background"})
+            s.start_worker()
+            return answer
+
+    def deliver(self, args, run_id=None) -> dict:
+        eid, kind = self._text(args, "event_id"), self._text(args, "kind")
+        with self.lock:
+            rid = run_id or self.latest
+            key = f"{rid}:{eid}"
+            if (seen := self.first("deliver", key)) is not None:
+                return seen
+            payload = args.get("payload") if isinstance(args.get("payload"), dict) else {}
+            s = self.session(run_id)
+            self.log_shape(rid, kind, payload)
+            status, why = self._take(s, eid, kind, payload, args.get("virtual_now"))
+            if s:
+                s.note(trigger=f"event:{eid}", action="deliver", decision=status, reason=f"{kind}: {why}"[:300])
+            return self.keep("deliver", key, {"event_id": eid, "status": status, "summary": why[:2000]})
+
+    def _take(self, s: Session | None, eid, kind, payload, virtual_now) -> tuple[str, str]:
+        if s is None:
+            return "ignored", "no run with this id is open"
+        if kind not in KINDS:
+            jsonl(s.dir / "unknown_events.jsonl", {"event_id": eid, "kind": kind, "payload": payload})         # complete, without secrets, not committed
+            return "ignored", f"unknown kind {kind[:80]}; the payload was logged"
+        if s.probe:
+            return "ignored", "contract check: no work is done"
+        t = s.set_time(virtual_now)
+        if kind == "tick":
+            s.wake.set()
+            return ("deferred", "the run is stopped") if s.services.stopped.is_set() else ("accepted", "time moved on; due work is queued")
+        due = t if t is not None else s.clock.now()
+        if kind == "owner.changed":
+            due = max(due, parse_time(s.services.fields(kind, payload).get("effective")) or 0)
+        s.services.push(eid, kind, payload, due)               # on disk before we answer
+        ev = next((e for e in s.services.waiting(kind) if e["id"] == eid), None)
+        try:
+            if kind == "owner.changed" and ev and s.services.try_change(ev):
+                return "handled", "the change is in the registry; the next action uses it"
+            if s.services.stopped.is_set():
+                return "deferred", "the run is stopped; the event is stored and nothing is done"
+            if kind == "owner.changed":
+                return "deferred", "stored until its time comes" if due > s.clock.now() else "the change was not understood; prices and orders are held until a person enters it"
+            if ev and s.services.read(ev) is None:
+                return "deferred", "expected fields were not found in the payload; it is kept" + ("; nobody is written to until it is read" if kind == "mail.received" else "")
+            return "accepted", "queued"
+        finally:
+            s.wake.set()
+
+    def stop(self, args, run_id=None) -> dict:
+        stop_id = self._text(args, "stop_id")
+        s = self.session(run_id)
+        if s:
+            s.services.stopped.set()                           # before waiting for any lock
+        with self.lock:
+            key = f"{run_id or self.latest}:{stop_id}"
+            if (seen := self.first("stop", key)) is not None:
+                return seen
+            open_actions = 0
+            if s:
+                s.set_time(args.get("virtual_now"))
+                open_actions = s.stop(str(args.get("reason") or ""))
+            return self.keep("stop", key, {"stopped": True, "open_actions": open_actions})
+
+    def close(self):
+        for s in self.sessions.values():
+            s.close()

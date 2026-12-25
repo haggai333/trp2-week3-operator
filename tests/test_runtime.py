@@ -2,7 +2,6 @@ import json, sqlite3
 
 import pytest, yaml
 
-from adapters.simhours import ContractNotRead, SimHoursServices
 from evals.cases import after, bodies, crash_until, load, orders
 from opagent.context import assemble
 from opagent.models import FakeModel
@@ -151,11 +150,6 @@ def test_traces_hold_no_message_text_and_say_fake_model(quoted):
     assert "What does it cost" not in raw and "Hello Marta" not in raw
     think = [json.loads(x) for x in raw.splitlines() if '"think"' in x]
     assert think and all(x["model"].startswith("fake model") and x["context_chars"] > 0 for x in think)
-
-
-def test_simhours_adapter_refuses_until_the_contract_is_read():
-    with pytest.raises(ContractNotRead):
-        SimHoursServices()
 
 
 @pytest.mark.parametrize("text,maybe", [

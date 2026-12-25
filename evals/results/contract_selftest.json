@@ -1,0 +1,139 @@
+{
+ "what": "operator contract self-test against a fake Sim Hours",
+ "agent_version": "v8",
+ "model": "fake model",
+ "transport": "our relay client over MCP to a fake relay on this machine",
+ "limits": "The fake world's tool names, fields and answers are made up by us. This does not show that the real tools fit.",
+ "passed": 23,
+ "of": 23,
+ "slowest_answer_s": 0.496,
+ "checks": [
+  {
+   "check": "health answers with the exact contract strings",
+   "passed": true,
+   "seconds": 0.357,
+   "limit_s": 5
+  },
+  {
+   "check": "status answers before any run",
+   "passed": true,
+   "seconds": 0.035,
+   "limit_s": 5
+  },
+  {
+   "check": "a contract check with placeholder values passes (before a run)",
+   "passed": true,
+   "seconds": 0.101,
+   "limit_s": 15
+  },
+  {
+   "check": "start_session accepts",
+   "passed": true,
+   "seconds": 0.101,
+   "limit_s": 60
+  },
+  {
+   "check": "a repeated start_session returns the first answer and starts nothing twice",
+   "passed": true,
+   "seconds": 0.057,
+   "limit_s": 60,
+   "first_mails": 3,
+   "prospects": 3
+  },
+  {
+   "check": "the world's tools/list is saved with schemas",
+   "passed": true,
+   "tools": 8
+  },
+  {
+   "check": "a duplicate event returns the first answer and is answered once",
+   "passed": true,
+   "seconds": 0.064,
+   "limit_s": 60,
+   "status": "accepted"
+  },
+  {
+   "check": "an owner's price change is used by the next message",
+   "passed": true,
+   "seconds": 0.142,
+   "limit_s": 60
+  },
+  {
+   "check": "an unknown kind is ignored with a reason and logged without its secret",
+   "passed": true,
+   "seconds": 0.062,
+   "limit_s": 60
+  },
+  {
+   "check": "a call without event_id gets an error, not a crash",
+   "passed": true,
+   "seconds": 0.056,
+   "limit_s": 60
+  },
+  {
+   "check": "a pilot is ordered once, only after the owner's approval",
+   "passed": true,
+   "approvals": 1,
+   "orders": 1
+  },
+  {
+   "check": "a delivery update reaches the customer",
+   "passed": true
+  },
+  {
+   "check": "a mail whose answer was lost is looked up, not sent again",
+   "passed": true
+  },
+  {
+   "check": "no idempotency key was written twice in this run",
+   "passed": true,
+   "writes": 21
+  },
+  {
+   "check": "a contract check with placeholder values passes (during a run)",
+   "passed": true,
+   "seconds": 0.055,
+   "limit_s": 15
+  },
+  {
+   "check": "the stop of a contract check does not stop the real run",
+   "passed": true
+  },
+  {
+   "check": "stop answers in time and in the middle of work",
+   "passed": true,
+   "seconds": 0.496,
+   "limit_s": 15,
+   "open_actions": 11,
+   "writes_before": 16
+  },
+  {
+   "check": "no write to the world after the stop was answered, also for new events",
+   "passed": true,
+   "writes_after": 0
+  },
+  {
+   "check": "a repeated stop returns the first answer",
+   "passed": true
+  },
+  {
+   "check": "status says stopped",
+   "passed": true
+  },
+  {
+   "check": "an expired token: events are stored, nothing reaches the world",
+   "passed": true,
+   "seconds": 0.057,
+   "limit_s": 5
+  },
+  {
+   "check": "no world token and no relay key in any file",
+   "passed": true
+  },
+  {
+   "check": "never more than 3 waiting polls (the platform allows 4)",
+   "passed": true,
+   "max_polls": 3
+  }
+ ]
+}
