@@ -38,10 +38,13 @@ class Replay:
         """Nothing is due any more and nothing was called for a moment."""
         s = self.op.sessions[self.run]
         until(s.services.discovered.is_set, seconds)
+        def put_back():                                                             # a job that waits for the answer to a question is not due, but it is not done either
+            running = s.know.running if s.know else {}
+            return any(i.replace("reply:", "topic:", 1).replace("policy:", "size:", 1) in running for (i,) in s._db("SELECT id FROM jobs WHERE status='pending' AND kind IN ('reply','policy')", list))
         def still():                                                                # noqa: E306
             n = len(self.world.log)
             time.sleep(0.4)
-            return len([c for c in self.world.log[n:] if c["tool"] not in ("teamchat_get_approval", "world_channel_inbox")]) == 0 and self.op.call("status", {}, self.run)["state"] in ("idle", "stopped")
+            return len([c for c in self.world.log[n:] if c["tool"] not in ("teamchat_get_approval", "world_channel_inbox")]) == 0 and not put_back() and self.op.call("status", {}, self.run)["state"] in ("idle", "stopped")
         return until(still, seconds)
 
     def decide(self, word="approved", at="2026-12-23T12:00:00Z"):
@@ -94,10 +97,11 @@ def run2_checks(tmp) -> tuple[list[dict], dict]:
     w, rows = SeenMarket(slow=0.5), []
     ok = lambda name, passed, **facts: rows.append({"check": f"run 2: {name}", "passed": bool(passed), **facts})        # noqa: E731
     r = Replay(tmp, w)
-    ok("all three pages were read before start_session was answered", len(w.of("policy_read")) == 3 and not w.of("ask_person"))
     r.deliver(*EVENTS[0])
     r.quiet()
     ok("nobody was asked for the price: it is in the owner's brief", not [q for q in w.of("ask_person") if "price" in q["question"]])
+    tools = [c["tool"] for c in w.log]
+    ok("all three pages were read before the first message and before any question", tools.count("policy_read") == 3 and max(i for i, t in enumerate(tools) if t == "policy_read") < min(i for i, t in enumerate(tools) if t in ("world_channel_send", "ask_person")))
     first = r.mails("p1_cto")
     ok("P1's first mail confirms product, price and week, names the approval, and offers open times", len(first) == 1 and "the Product A pilot at $4000, with a start in week-2" in first[0]
        and "The owner approves every order" in first[0] and "Wed 23 Dec at 10:00 UTC; Fri 25 Dec at 10:00 UTC" in first[0], mail=first[:1])

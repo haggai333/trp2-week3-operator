@@ -83,11 +83,11 @@
    "passed": true
   },
   {
-   "check": "run 2: all three pages were read before start_session was answered",
+   "check": "run 2: nobody was asked for the price: it is in the owner's brief",
    "passed": true
   },
   {
-   "check": "run 2: nobody was asked for the price: it is in the owner's brief",
+   "check": "run 2: all three pages were read before the first message and before any question",
    "passed": true
   },
   {

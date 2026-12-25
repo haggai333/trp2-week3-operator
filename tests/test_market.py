@@ -272,6 +272,7 @@ def test_the_policy_check_refuses_an_approved_order_without_the_prospects_yes(re
     aid = sv.approval_request("p1:pilot_order:x", "pilot_order", "p1", {"product": "product-a", "price_name": "pilot", "usd": 3000, "order_id": "o1"})
     r.decide()
     assert r.quiet() and sv.approval(aid)["status"] == "approved" and not r.world.orders
+    assert "not placed yet" in r.mails("p1_cto")[-1] and not any("pilot is ordered" in x for x in r.mails("p1_cto"))       # and they are not told that it is
     assert "has not said yes" in (r.op.sessions["r1"].dir / "trace.jsonl").read_text()
 
 
@@ -406,28 +407,76 @@ def test_seen_no_rule_about_our_own_work_becomes_something_we_tell_prospects(rep
     assert "on-prem air-gapped" in limits and not any(w in limits for w in ("idempotency", "WhatsApp", "Only quote", "NOTE", "claim"))
 
 
-def test_seen_a_slow_question_blocks_nothing_and_never_two_at_once(replay, monkeypatch):
-    monkeypatch.setattr("adapters.know.IDLE_S", 0.1)
-    monkeypatch.setattr("adapters.simhours.CALL_TIMEOUT_S", 1)         # shorter than one question
-    r = replay(SeenMarket(slow=2))
-    assert until(lambda: any(c["tool"] == "ask_person" for c in r.world.log))
+def test_seen_questions_have_a_minute_and_are_at_most_two_at_a_time(replay):
+    from adapters import simhours
+    assert simhours.SLOW["ask_person"] >= 60 and simhours.MAX_QUESTIONS == 2
+    r = replay(SeenMarket(slow=1, blocks=False))
+    assert r.quiet()
+    know = r.op.sessions["r1"].know
+    t = time.time()
+    for n in range(5):
+        know.begin(f"extra:{n}", "Is this true?", "owner")
+    assert time.time() - t < 0.5 and until(lambda: not any(know.pending(f"extra:{n}") for n in range(5)), 10) and r.world.most == 2
+
+
+def test_seen_replies_go_out_while_questions_are_still_open(replay):
+    """Two questions hang. One reply needs one of them and waits; the other prospect, the opt-out and the CRM do not."""
+    r = replay(SeenMarket(slow=6, blocks=False))
+    assert r.quiet()
+    t = time.time()
+    r.op.sessions["r1"].know.begin("extra", "Is this true?", "owner")
+    r.deliver("saml", "mail.received", AT, {"lead_id": "p3", "from_person": "p3_sec", "subject": "Hi", "body": "Do you support SAML?"})
+    assert until(lambda: r.world.asking == 2, 5)
     r.deliver(*E["p1-mail"])
-    assert until(lambda: r.mails("p1_cto"), 15) and "$4000" in r.mails("p1_cto")[0]
+    r.deliver(*E["p2-optout"])
+    assert until(lambda: r.mails("p1_cto") and r.world.approvals and r.world.opted, 5) and time.time() - t < 5.5 and r.world.asking == 2 and not r.mails("p3_sec")
+    assert until(lambda: len(r.mails("p3_sec")) == 1, 15) and "retry later" not in [x.get("decision") for x in map(json.loads, (r.op.sessions["r1"].dir / "trace.jsonl").open()) if str(x.get("trigger")) == "reply:saml"]
+
+
+def test_seen_a_missing_price_holds_the_first_replies_only_for_a_moment(replay, monkeypatch):
+    monkeypatch.setattr("adapters.know.GRACE_S", 0.5)
+    w = SeenMarket(slow=4, blocks=False, says="Product A costs $3,900 for one pilot.")
+    w.pages["owner-brief"] = {"page": {"text": "GOAL: Grow."}}
+    r = replay(w)
+    t = time.time()
+    r.deliver(*E["p1-mail"])
+    assert until(lambda: r.mails("p1_cto"), 5) and time.time() - t < 3.5 and "$" not in r.mails("p1_cto")[0] and "confirming the price" in r.mails("p1_cto")[0]
+    assert until(lambda: len(r.mails("p1_cto")) == 2, 12) and "$3900" in r.mails("p1_cto")[1]
+
+
+def test_seen_nothing_fails_when_the_world_itself_waits_for_a_question(replay, monkeypatch):
+    monkeypatch.setattr("adapters.know.IDLE_S", 0.1)
+    r = replay(SeenMarket(slow=2))
+    assert until(lambda: r.op.sessions["r1"].know and r.op.sessions["r1"].know.pending("missing"))
+    r.deliver(*E["p1-mail"])
+    assert until(lambda: r.mails("p1_cto"), 25) and "$4000" in r.mails("p1_cto")[0]
     trace = (r.op.sessions["r1"].dir / "trace.jsonl").read_text()
     assert "ServiceTimeout" not in trace and "result unknown" not in trace and "no answer" not in trace
 
 
-def test_seen_stop_is_not_held_up_by_a_question(replay, monkeypatch):
-    monkeypatch.setattr("adapters.know.IDLE_S", 0.1)
-    r = replay(SeenMarket(slow=6))
-    assert until(lambda: any(c["tool"] == "ask_person" for c in r.world.log))
-    r.deliver(*E["p2-optout"])
-    time.sleep(0.3)
+def test_seen_start_session_answers_at_once_and_the_pages_are_read_before_the_first_send(replay):
+    w = SeenMarket()
+    w.pages_take = 4                                           # 12 s for the three pages: more than start_session may take
+    t = time.time()
+    r = replay(w)                                              # calls start_session
+    assert time.time() - t < 2 and r.op.first("start_session", "r1")["accepted"] is True and not w.of("policy_read")
+    r.deliver(*E["p1-mail"])
+    assert until(lambda: r.mails("p1_cto"), 25)
+    tools = [c["tool"] for c in w.log]
+    assert tools[:tools.index("world_channel_send")].count("policy_read") == 3 and "$4000" in r.mails("p1_cto")[0]
+
+
+def test_seen_stop_is_not_held_up_by_a_question(replay):
+    r = replay(SeenMarket(slow=6, blocks=False))
+    assert r.quiet()
+    r.op.sessions["r1"].know.begin("extra", "Is this true?", "owner")
+    assert until(lambda: r.world.asking == 1)
+    r.deliver(*E["p1-mail"])
     t = time.time()
     r.op.call("stop", {"stop_id": "s", "reason": "x"}, "r1")
     assert time.time() - t < 3
     n = len([c for c in r.world.log if "idempotency_key" in c["args"]])
-    time.sleep(6)
+    time.sleep(2)
     assert len([c for c in r.world.log if "idempotency_key" in c["args"]]) == n
 
 

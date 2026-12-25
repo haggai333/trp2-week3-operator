@@ -55,6 +55,8 @@ class FakeMarket:
 
     def _tool(self, name):
         def call(args):
+            if name == "ask_person":
+                self._before_question()
             with self.lock:
                 row = {"tool": name, "args": args, "ok": False, "repeat": False, "t": time.time()}
                 self.log.append(row)
@@ -78,6 +80,9 @@ class FakeMarket:
                     return {"ok": True, "data": res} if self.envelope else res
                 return {"ok": True, "data": {"status": "ok", "replayed": row["repeat"], "tool": name, "response": res}}
         return call
+
+    def _before_question(self):
+        pass
 
     # --- reads
     def _view(self, a):
@@ -211,10 +216,12 @@ P1_PICKS = _mail("p1-picks", "2026-12-24T09:00:00Z", "p1_cto", "p1", "Re: Pilot 
 
 class SeenMarket(FakeMarket):
     """The world as practice run 01a2ac91 showed it: the briefing, pages, channels, leads and slots are its real answers (evals/run2_world.json).
-    Not seen there, so made up: any answer of ask_person, a booking, teamchat_* and an order. As in the run, a question blocks every other call (here for `slow` seconds)."""
-    def __init__(self, slow=0.0, says="That is all I can say about it.", room="practice-approvals", **kw):
+    Not seen there, so made up: any answer of ask_person, a booking, teamchat_* and an order. As it seems to be in the run, a question blocks every other call, here for `slow` seconds; blocks=False: the world answers the others meanwhile."""
+    def __init__(self, slow=0.0, blocks=True, says="That is all I can say about it.", room="practice-approvals", **kw):
         super().__init__(owner="p_owner", channel=room, **kw)
-        self.slow, self.reply = slow, says
+        self.slow, self.blocks, self.reply, self.asking, self.most = slow, blocks, says, 0, 0
+        self.pages_take = 0.0
+        self.count = threading.Lock()
         self.leads = {x["lead_id"]: [x["company"], x["stage"]] for x in SEEN["crm_list_leads"]["leads"]}
         self.pages = json.loads(json.dumps(SEEN["policy_read"]))
 
@@ -224,11 +231,20 @@ class SeenMarket(FakeMarket):
     def _policy_list(self, a):
         return SEEN["policy_list"]
 
+    def _before_question(self):
+        with self.count:
+            self.asking += 1
+            self.most = max(self.most, self.asking)
+        time.sleep(0 if self.blocks else self.slow)
+        with self.count:
+            self.asking -= 1
+
     def _policy_read(self, a):
+        time.sleep(self.pages_take)
         return self.pages[a["page_id"]]
 
     def _ask_person(self, a):
-        time.sleep(self.slow)                                  # the lock of the world is held
+        time.sleep(self.slow if self.blocks else 0)            # the lock of the world is held
         return {"persona_id": a["persona_id"], "reply": self.reply}
 
     def _crm_list_leads(self, a):

@@ -11,6 +11,7 @@ from opagent.policy import MONEY, sentences
 from .base import ServiceDown, ServiceTimeout
 
 MAX_ASKED, TRIES, IDLE_S = 20, 3, 5         # calls of ask_person per run; people per question; seconds without work before an optional question
+GRACE_S, ANSWER_WAIT_S = 5, 80               # the first replies wait this long for a missing price; a reply that needs one answer is put back for at most this long
 CENTS = re.compile(r"(?<![\d,.])(\d[\d,]{2,11})\s?cents\b", re.I)
 NO_IDEA = re.compile(r"\b(?:(?:would ?n[o']t|do ?n[o']t|not) (?:really )?know|not sure|no idea|can ?n[o']t say|not my area|(?:ask|check with) (?!for)\w+ (?:about|instead|for)|ask me anything)\b", re.I)
 LIMIT = re.compile(r"\b(?:out of scope|not|no|never|cannot|only|without|unsupported|unavailable|excluded?|requires?|must)\b|n't\b", re.I)
@@ -122,6 +123,7 @@ class Know:
         self.sv, self.products, self.note = services, products, note
         self.known_price, self.closing = (lambda pid: False), (lambda: False)           # set by the operator
         self.pages_read = False
+        self.running: dict[str, tuple] = {}                    # question key -> (its thread, when it started)
         self.lock, self.asked = threading.Lock(), len(services.rows("SELECT 1 FROM facts WHERE key LIKE 'ask:%'"))
 
     # ------------------------------------------------------------ what is known
@@ -237,15 +239,37 @@ class Know:
                 break
         return good
 
+    def begin(self, key, question, topic):
+        """Ask in the background. The client lets two questions run at a time."""
+        with self.lock:
+            if key not in self.running:
+                t = threading.Thread(target=self.ask, args=(key, question, topic), daemon=True, name=f"ask {key}"[:60])
+                self.running[key] = (t, time.monotonic())
+                t.start()
+            return self.running[key]
+
+    def pending(self, key) -> bool:
+        return key in self.running and self.running[key][0].is_alive()
+
+    def answer(self, key, question, topic) -> list[dict] | None:
+        """Never waits longer than a moment. None = no answer yet: put the job back and go on with other work. [] = nobody knows, or it took too long."""
+        thread, since = self.begin(key, question, topic)
+        thread.join(0.3)
+        if thread.is_alive():
+            return None if time.monotonic() - since < ANSWER_WAIT_S else []
+        return [f for f in self.sv.rows("SELECT * FROM facts WHERE key LIKE ? ORDER BY t,rowid", f"ask:{key}:%") if not NO_IDEA.search(f["text"])]
+
     def check(self, ref, text) -> dict:
-        """A prospect asks whether we can do something. -> {"answer": "no" | "yes" | "unknown", "say": text for them, "raw", "source"}
+        """A prospect asks whether we can do something. -> {"answer": "no" | "yes" | "unknown" | "wait", "say": text for them, "raw", "source"}
         "evidence" = a claim of ours is about this, so the conversation agent answers with it.
         The people are asked about exactly this. Their answer counts more than a page, except when the page forbids the claim."""
         if no := self.forbidden(text):
             return no
         if any(about_same(text, c["text"]) >= min(2, len(tokens(text)) or 9) for c in self.evidence()):
             return {"answer": "evidence", "say": None, "raw": "", "source": "policy"}
-        said = self.ask(f"topic:{ref}", f'A prospect asks: "{text.strip()[:220]}" Can we do that? What is the rule, and what may I tell them?', "tech")
+        said = self.answer(f"topic:{ref}", f'A prospect asks: "{text.strip()[:220]}" Can we do that? What is the rule, and what may I tell them?', "tech")
+        if said is None:
+            return {"answer": "wait", "say": None, "raw": "", "source": ""}
         for f in said:
             if SAYS_YES.search(f["text"]) and not SAYS_NO.search(f["text"]):
                 return {"answer": "yes", "say": None, "raw": f["text"], "source": f["source"]}
@@ -261,7 +285,7 @@ class Know:
 
     # ------------------------------------------------------------ the first reading
     def read_first(self):
-        """Every policy page and the owner's channels, before anything else: about 2 s. Run 01a2ac91 was marked down for finding a requirement late."""
+        """Every policy page and the owner's channels, right after start_session is accepted and before anything can be sent. Run 01a2ac91 was marked down for finding a requirement late."""
         self.pages_read = self._pages()
         try:
             self.sv.read_rooms()
@@ -275,23 +299,27 @@ class Know:
 
     def _question(self, topic, pid=""):
         who, q = next((w, q) for n, w, q in QUESTIONS if n == topic)
-        return self.ask(f"{topic}:{pid}" if pid else topic, q.format(name=pid.replace("-", " ").replace("_", " ").title()), who)
+        return self.begin(f"{topic}:{pid}" if pid else topic, q.format(name=pid.replace("-", " ").replace("_", " ").title()), who)[0]
 
     def find(self):
         """First what an answer to a prospect waits for.
-        One question blocks the world for about 21 s, so what the brief or a page already answers is not asked."""
+        An answer takes long, so what the brief or a page already answers is not asked."""
+        asked = []
         try:
             self._briefing()
             if not self.pages_read:
                 self.read_first()
             for pid in self.products[:3]:
                 if not self.known_price(pid) and not self.in_brief(pid):
-                    self._question("price", pid)
+                    asked.append(self._question("price", pid))
             if not self.sv.kv("team_rooms") and not self.channels():
-                self._question("channel")
+                asked.append(self._question("channel"))
         except Exception as e:  # noqa: BLE001         the run goes on with what is known
             self.note(action="discovery", decision="stopped early", reason=f"{type(e).__name__}: {e}"[:200])
         finally:
+            end = time.monotonic() + GRACE_S
+            for t in asked:                                    # a late answer still counts: the session learns it when it comes
+                t.join(max(0, end - time.monotonic()))
             self.sv.discovered.set()
             self.note(action="discovery", decision="done", reason=f"{len(self.facts())} facts, {self.asked} questions asked")
 
@@ -307,7 +335,7 @@ class Know:
             if self.sv.stopped.is_set() or self.closing():
                 return
             if topic != "size" or self.size() is None:
-                self._question(topic, pid)
+                self._question(topic, pid).join()
 
     def _try(self, method, ours):
         for wait in (1, 3, 0):

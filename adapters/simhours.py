@@ -10,7 +10,7 @@ Every write has a stable key (prospect + step) and a row in `writes`, written BE
 stop() closes the gate: no write starts after it, whatever the caller checked before."""
 from __future__ import annotations
 
-import asyncio, json, re, sqlite3, threading, time
+import asyncio, json, queue, re, sqlite3, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,8 +22,9 @@ from .mcpconn import MCPConn, ToolError
 
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "world_tools.json"
 RETRY_WAIT_S = 3
-CALL_TIMEOUT_S = 40
-SLOW = {"ask_person": 75}                # in run 01a2ac91 an answer took about 21 s, and the world answered nothing else until it was there
+CALL_TIMEOUT_S = 60      # longer than two questions that the world works off one after the other
+SLOW = {"ask_person": 75}                # in run 01a2ac91 an answer seems to have taken about 21 s
+MAX_QUESTIONS = 2                        # at the same time
 MAX_TIMEOUTS, MAX_CALLS = 2, 8           # per key: two unknown results, or eight calls in all, then a person looks at it
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox(n INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, payload TEXT, due REAL, done INTEGER DEFAULT 0);
@@ -147,9 +148,10 @@ class WorldClient:
     """Plain blocking calls to one world MCP server, on an event loop of its own. The token lives here, in memory only."""
     def __init__(self, url: str, token: str, expires: float | None):
         self.url, self._token, self.expires = url, token, expires
-        self.conns: dict[bool, MCPConn | None] = {False: None, True: None}      # slow questions have their own, so that a timeout of one breaks no other call
-        self.free, self.one_question = threading.Event(), threading.Lock()
-        self.free.set()                                        # not set = a question is on its way: everything else waits for its end
+        self.conns: dict[int, MCPConn | None] = dict.fromkeys(range(MAX_QUESTIONS + 1))        # 0 = all normal calls; each question has its own, so that its timeout breaks nothing else
+        self.lines: queue.Queue[int] = queue.Queue()           # the connections that are free for a question
+        for n in range(1, MAX_QUESTIONS + 1):
+            self.lines.put(n)
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True, name="world").start()
 
@@ -162,12 +164,12 @@ class WorldClient:
     def _wait(self, coro, timeout):
         return asyncio.run_coroutine_threadsafe(asyncio.wait_for(coro, timeout), self.loop).result(timeout + 5)
 
-    def _drop(self, slow=False):
+    def _drop(self, slow=0):
         conn, self.conns[slow] = self.conns[slow], None
         if conn:
             asyncio.run_coroutine_threadsafe(conn.close(), self.loop)
 
-    def _open(self, slow=False):
+    def _open(self, slow=0):
         if self.expired():
             raise Waiting("the world token has expired")
         if self.conns[slow] is None or self.conns[slow].closed:
@@ -180,21 +182,19 @@ class WorldClient:
     def list_tools(self) -> list[dict]:
         self._open()
         try:
-            return self._wait(self.conns[False].list_tools(), CALL_TIMEOUT_S)
+            return self._wait(self.conns[0].list_tools(), CALL_TIMEOUT_S)
         except Exception as e:  # noqa: BLE001
             self._drop()
             raise ServiceDown(f"tools/list failed: {type(e).__name__}") from None
 
     def call(self, tool: str, args: dict) -> dict:
         if tool not in SLOW:
-            self.free.wait(SLOW["ask_person"] + 5)
-            return self._call(tool, args, False, CALL_TIMEOUT_S)
-        with self.one_question:                                # never two: they would only queue up in the world and block it for longer
-            self.free.clear()
-            try:
-                return self._call(tool, args, True, SLOW[tool])
-            finally:
-                self.free.set()
+            return self._call(tool, args, 0, CALL_TIMEOUT_S)   # never waits for a question
+        line = self.lines.get()                                # a third question waits here, in its own thread
+        try:
+            return self._call(tool, args, line, SLOW[tool])
+        finally:
+            self.lines.put(line)
 
     def _call(self, tool, args, slow, timeout) -> dict:
         self._open(slow)
@@ -216,8 +216,8 @@ class WorldClient:
             raise ServiceTimeout(tool) from None
 
     def close(self):
-        self._drop()
-        self._drop(True)
+        for n in self.conns:
+            self._drop(n)
 
 
 class Config:
@@ -514,7 +514,6 @@ class SimHoursServices:
             if row["calls"] >= MAX_CALLS:
                 raise ServiceDown(f"{method}: gave up after {row['calls']} calls")
             before = row["status"]
-            self.client.free.wait(80)                          # a question is on its way: wait outside the gate, so that stop() is not held up
             with self.gate:
                 if self.stopped.is_set():
                     raise Waiting("the run was stopped")

@@ -27,7 +27,6 @@ from .simhours import Config, SimHoursServices, VirtualClock, WorldClient, parse
 NAME = "haggai-operator"
 REPO = "https://github.com/haggai333/trp2-week3-operator"
 KINDS = {"tick", "mail.received", "approval.decided", "owner.changed", "call.updated", "delivery.updated"}
-FIRST_READ_S = 15            # start_session answers after the policy pages are read, or after this long (the contract allows 60 s)
 DISCOVERY_WAIT_S = 90      # replies wait at most this long for the policies and the people; opt-outs do not wait
 STOP_WAIT_S = 10            # stop() waits this long for a write that is already on its way (the contract allows 15 s)
 _OBJ = {"type": "object"}
@@ -76,7 +75,7 @@ class Session:
         self.know: Know | None = None
         self.learned, self.new_questions = 0, False
         self.clock.set(next((float(r["value"]) for r in self.services.rows("SELECT value FROM kv WHERE key='virtual_now'")), None))
-        self.wake, self.closing, self.ready, self.first_read = (threading.Event() for _ in range(4))
+        self.wake, self.closing, self.ready = (threading.Event() for _ in range(3))
         self.worker: threading.Thread | None = None
         self.last_error: str | None = None
         self.brief: dict | None = None
@@ -181,7 +180,7 @@ class Session:
 
     def _learn(self):
         """New facts: a price that was open, and limits that the prospects may hear, go into this run's registry with their source."""
-        n = len(self.know.facts())
+        n = (len(self.know.facts()), sum(self.know.pending(f"price:{p}") for p in self.know.products))
         if n == self.learned or self.brief is None or not self.services.discovered.is_set():        # a page may say one thing and the owner another: hear all first
             return
         self.services.keep("team_channels", self.know.channels())
@@ -195,7 +194,7 @@ class Session:
                 found[pid] = "brief"
                 self.note(trigger="discovery", action="price", decision="applied", reason=f"{pid}: { {k: v['usd'] for k, v in page['prices'].items()} }, source: the owner's brief")
                 continue
-            if pid not in self.registry.products() and (got := self.know.price(pid)):
+            if pid not in self.registry.products() and (got := self.know.price(pid)) and not (got[2].startswith("policy:") and self.know.pending(f"price:{pid}")):      # a person may still name another one
                 products.append({"id": pid, "name": pid.replace("-", " ").replace("_", " ").title(), "prices": {got[1] or "price": {"usd": got[0], "for": "one pilot" if got[1] else pid}}})
                 found[pid] = got[2]
                 if got[2].startswith("policy:"):               # pages can be out of date, and no person named a price
@@ -236,8 +235,7 @@ class Session:
                         next_try = time.monotonic() + 5
                         self._read_tools()
                         if sv.tools is not None and self.know:
-                            self.know.read_first()
-                        self.first_read.set()                  # also when the world does not answer: start_session need not wait for the next try
+                            self.know.read_first()             # before any tick, so before anything can be sent
                     ready = sv.discovered.is_set()             # read once, before learning: what is found after this point waits for the next round
                     if self.know:
                         self._learn()                          # first, so that nobody is asked for what is known by now
@@ -259,6 +257,7 @@ class Session:
                             sv.discovered.set()
                     if self.new_questions:
                         self.new_questions = False
+                        w.store.run("UPDATE jobs SET due=?, attempts=0, status='pending' WHERE kind='close' AND status IN ('pending','held')", self.clock.now())      # a price came: who waits for it hears it now
                         self._brief_step(w)
                     if time.monotonic() >= next_poll and sv.people_loaded:
                         next_poll = time.monotonic() + 10
@@ -507,8 +506,6 @@ class Operator:
             s.note(trigger="start_session", action="open the run", decision="accepted", reason="contract check: no work is done" if probe else "work is queued")
             answer = self.keep("start_session", run_id, {"accepted": True, "message": "contract check: no work is done" if probe else "accepted; the work goes on in the background"})
             s.start_worker()
-            if not probe and s.can_work() and s.first_read.wait(FIRST_READ_S) and s.know and s.know.pages_read:      # the requirements are known before the first event can arrive
-                s.note(trigger="start_session", action="read the requirements", decision="done", reason="before the answer to start_session")
             return answer
 
     def deliver(self, args, run_id=None) -> dict:

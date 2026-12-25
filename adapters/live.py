@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from opagent.actions import ACCEPTS
 from opagent.clock import DAY
 from opagent.policy import MONEY, OPT_OUT, WITHDRAWS, Decision, Policy, maybe_opt_out, read_reply, sentences
-from opagent.runtime import Retry, Runtime
+from opagent.runtime import Later, Retry, Runtime
 
 from .base import ServiceDown, ServiceTimeout
 from .know import HAND_OVER, about_same
@@ -311,10 +311,17 @@ class LiveRuntime(Runtime):
         if self.store.prospect(pid)["state"] in ("new", "researched", "contacted", "no_reply", "declined", "handed_to_owner"):
             self._state(pid, "in_conversation", job["id"], "They wrote to us")
 
+    def _put_back(self, job):
+        """A question to a person is on its way. Only this job waits for it; it is no failure, so it costs no try."""
+        self.store.run("UPDATE jobs SET due=? WHERE id=?", self.clock.now() + 1, job["id"])
+        raise Later()
+
     # --- they ask whether we can do something
     def _can_we(self, job, pid, asks, wants_more) -> bool:
         got = self.know.check(job["data"]["ref"], asks) if self.know else {"answer": "unknown", "say": None, "raw": "", "source": ""}
         self.trace.step(trigger=job["id"], agent=None, prospect=pid, action="can we do this?", tier=1, decision=got["answer"], rule=7, reason=f"source: {got['source'] or 'nobody knows'}")
+        if got["answer"] == "wait":
+            self._put_back(job)
         if got["answer"] == "evidence":
             return False                                       # we have a claim about it: the conversation agent answers with the claim's own words
         self._in_talk(job, pid)
@@ -569,6 +576,13 @@ class LiveRuntime(Runtime):
         super()._do_submit_order(agent, job, a, i)
         self.store.tell_owner(self.clock.now(), "order placed", job["subject"], f"Approval {a['approval']}")
 
+    def _do_send_order_update(self, agent, job, a, i):
+        """"Your pilot is ordered" is only said when it is. The policy check may have refused the order a moment ago."""
+        if job["kind"] == "order" and not self.store.one("SELECT 1 x FROM orders WHERE approval=? AND status='accepted'", job["data"]["approval"]):
+            self._send(job["subject"], f"{job['id']}:{i}", "Your order is not placed yet. The owner has to look at it once more, and I will write when I know more.", None, agent["id"], job["id"])
+            return
+        super()._do_send_order_update(agent, job, a, i)
+
     # ------------------------------------------------------------ the owner's changes and reports
     def tick(self, limit=200):
         for r in self.services.rows("SELECT key FROM kv WHERE key LIKE 'change:%'"):
@@ -594,7 +608,8 @@ class LiveRuntime(Runtime):
         if size is None and self.know:
             size = self.know.size()
             if size is None:
-                self.know.ask(f"size:{eid}", "How many people must a company have, at least, for a free pilot? Please give the number.", "owner")
+                if self.know.answer(f"size:{eid}", "How many people must a company have, at least, for a free pilot? Please give the number.", "owner") is None:
+                    self._put_back(job)
                 size = self.know.size()
         if self.services.lacks("owner_policy"):
             return
