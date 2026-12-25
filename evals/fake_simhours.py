@@ -81,6 +81,7 @@ class FakeWorld:
 def mapping(**without) -> dict:
     """config/world_tools.json with the fake names filled in. without: mail_send=True leaves that tool unmapped."""
     cfg = copy.deepcopy(json.loads(CONFIG.read_text()))
+    cfg["order_without_approval"] = False                      # this world stands for our own rules: every order needs an approval
     t = cfg["tools"]
     t["prospects"] = {"tool": "fake_people", "args": {}, "result": {"items": "people"}, "item": {"id": "pid", "company": "shop", "name": "full_name", "role": "job", "page": "about", "address": "mail"}}
     t["slots"] = {"tool": "fake_calendar", "args": {}, "result": {"items": "open"}, "item": {"id": "sid", "text": "when"}}

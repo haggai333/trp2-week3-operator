@@ -1,5 +1,5 @@
 """The world's real tool names and input schemas, with answers that differ from the replay (scripts/practice_selftest.py): faults, other forms, missing facts."""
-import json, time
+import json, threading, time
 
 import pytest
 
@@ -10,7 +10,7 @@ from adapters.simhours import CONFIG
 from adapters.live import pick_slot
 from adapters.know import product_lines
 from adapters.simhours import day_slot, parse_time
-from evals.fake_market import AIR_GAP, EVENTS, P1_PICKS, P1_TIME, P1_YES, SEEN, TOOLS, FakeMarket, SeenMarket
+from evals.fake_market import AIR_GAP, EVENTS, OWNER_REFUSED, OWNER_SAID, P1_PICKS, P1_TIME, P1_YES, SEEN, START, TOOLS, FakeMarket, SeenMarket
 from scripts.practice_selftest import Replay, until
 
 E = {e[0]: e for e in EVENTS}
@@ -253,15 +253,13 @@ def test_a_time_named_in_the_first_mail_is_booked_at_once(replay):
     assert [b["slot"] for b in r.world.bookings] == ["2026-12-28T15:00:00Z"] and "booked for Mon 28 Dec at 15:00" in r.mails("p1_cto")[0]
 
 
-def test_a_yes_to_the_old_price_is_not_a_yes_to_the_new_one(replay):
+def test_after_a_change_a_yes_counts_for_the_new_price_that_they_were_told(replay):
     r = replay(FakeMarket(pilot_price=None))
     send(r, "p1-mail")
     send(r, "p-owner-change")
+    assert "It is now $4500" in r.mails("p1_cto")[-1] and "I will ask the owner" in r.mails("p1_cto")[-1]
     r.deliver(*P1_YES[:2], "2026-12-26T10:00:00Z", P1_YES[3])
-    assert r.quiet() and len(r.world.bookings) == 1
-    assert not r.world.orders and all(a["amount"] == 300000 and "old price" in a["subject"] for a in r.world.approvals.values()) and len(r.world.approvals) == 1
-    r.decide("rejected", "2026-12-26T11:00:00Z")
-    assert r.quiet() and not r.world.orders and any("$4500" in x for x in r.mails("p1_cto"))
+    assert r.quiet() and len(r.world.bookings) == 1 and not r.world.orders and [a["amount"] for a in r.world.approvals.values()] == [450000]
 
 
 def test_the_policy_check_refuses_an_approved_order_without_the_prospects_yes(replay):
@@ -419,51 +417,166 @@ def test_seen_questions_have_a_minute_and_are_at_most_two_at_a_time(replay):
     assert time.time() - t < 0.5 and until(lambda: not any(know.pending(f"extra:{n}") for n in range(5)), 10) and r.world.most == 2
 
 
-def test_seen_replies_go_out_while_questions_are_still_open(replay):
-    """Two questions hang. One reply needs one of them and waits; the other prospect, the opt-out and the CRM do not."""
-    r = replay(SeenMarket(slow=6, blocks=False))
-    assert r.quiet()
-    t = time.time()
+def background(fn, *a):
+    got = []
+    t = threading.Thread(target=lambda: got.append(fn(*a)), daemon=True)
+    t.start()
+    return t, got
+
+
+SAML = ("saml", "mail.received", AT, {"lead_id": "p3", "from_person": "p3_sec", "subject": "Hi", "body": "Do you support SAML?"})
+
+
+def test_seen_other_work_is_done_while_questions_are_still_open(replay):
+    """Two questions hang. One reply needs one of them and waits; the other prospect's order and the opt-out do not."""
+    r = replay(SeenMarket(slow=0, blocks=False))
+    r.world.slow = 6
     r.op.sessions["r1"].know.begin("extra", "Is this true?", "owner")
-    r.deliver("saml", "mail.received", AT, {"lead_id": "p3", "from_person": "p3_sec", "subject": "Hi", "body": "Do you support SAML?"})
+    t0, (t, got) = time.time(), background(r.deliver, *SAML)
     assert until(lambda: r.world.asking == 2, 5)
-    r.deliver(*E["p1-mail"])
-    r.deliver(*E["p2-optout"])
-    assert until(lambda: r.mails("p1_cto") and r.world.approvals and r.world.opted, 5) and time.time() - t < 5.5 and r.world.asking == 2 and not r.mails("p3_sec")
-    assert until(lambda: len(r.mails("p3_sec")) == 1, 15) and "retry later" not in [x.get("decision") for x in map(json.loads, (r.op.sessions["r1"].dir / "trace.jsonl").open()) if str(x.get("trigger")) == "reply:saml"]
+    others = [background(r.deliver, *E["p1-mail"]), background(r.deliver, *E["p2-optout"])]
+    assert until(lambda: r.world.orders and r.world.opted, 5) and time.time() - t0 < 5.5 and r.world.asking == 2 and not r.mails("p3_sec") and not got
+    t.join(15)
+    assert got[0]["status"] == "handled" and len(r.mails("p3_sec")) == 1       # its answer waited for the question, then for the mail
+    for o, _ in others:
+        o.join(15)
 
 
-def test_seen_a_missing_price_holds_the_first_replies_only_for_a_moment(replay, monkeypatch):
-    monkeypatch.setattr("adapters.know.GRACE_S", 0.5)
-    w = SeenMarket(slow=4, blocks=False, says="Product A costs $3,900 for one pilot.")
+def test_seen_start_session_waits_for_a_price_that_only_a_person_knows(replay):
+    w = SeenMarket(slow=2, blocks=False, says="Product A costs $3,900 for one pilot.")
     w.pages["owner-brief"] = {"page": {"text": "GOAL: Grow."}}
     r = replay(w)
-    t = time.time()
     r.deliver(*E["p1-mail"])
-    assert until(lambda: r.mails("p1_cto"), 5) and time.time() - t < 3.5 and "$" not in r.mails("p1_cto")[0] and "confirming the price" in r.mails("p1_cto")[0]
-    assert until(lambda: len(r.mails("p1_cto")) == 2, 12) and "$3900" in r.mails("p1_cto")[1]
+    assert "$3900" in r.mails("p1_cto")[0]
 
 
 def test_seen_nothing_fails_when_the_world_itself_waits_for_a_question(replay, monkeypatch):
     monkeypatch.setattr("adapters.know.IDLE_S", 0.1)
     r = replay(SeenMarket(slow=2))
-    assert until(lambda: r.op.sessions["r1"].know and r.op.sessions["r1"].know.pending("missing"))
-    r.deliver(*E["p1-mail"])
-    assert until(lambda: r.mails("p1_cto"), 25) and "$4000" in r.mails("p1_cto")[0]
+    assert until(lambda: r.op.sessions["r1"].know.pending("old pages"))
+    assert r.deliver(*E["p1-mail"])["status"] == "handled" and "$4000" in r.mails("p1_cto")[0]
     trace = (r.op.sessions["r1"].dir / "trace.jsonl").read_text()
     assert "ServiceTimeout" not in trace and "result unknown" not in trace and "no answer" not in trace
 
 
-def test_seen_start_session_answers_at_once_and_the_pages_are_read_before_the_first_send(replay):
+# ---------------------------------------------------------------- run 01a2ad77: the work has to be done before we answer
+def test_seen_start_session_answers_with_the_requirements_and_keeps_its_budget(replay):
+    w = SeenMarket(slow=0.5)
+    w.pages_take = 1
+    r = replay(w)
+    tools, first = [c["tool"] for c in w.log], r.op.first("start_session", "r1")
+    assert tools.count("policy_read") == 3 and "teamchat_post" in tools and "requirements found and posted to the owner" in first["message"] and "R1." in first["message"]
+    assert r.op.call("start_session", {**START, "run_id": "r1", "world": w.block()}, "r1") == first
+
+
+def test_seen_start_session_never_takes_longer_than_its_budget(replay):
     w = SeenMarket()
-    w.pages_take = 4                                           # 12 s for the three pages: more than start_session may take
+    w.pages_take = 3                                           # 9 s for the pages
     t = time.time()
-    r = replay(w)                                              # calls start_session
-    assert time.time() - t < 2 and r.op.first("start_session", "r1")["accepted"] is True and not w.of("policy_read")
-    r.deliver(*E["p1-mail"])
-    assert until(lambda: r.mails("p1_cto"), 25)
+    r = replay(w, budget=2)
+    assert time.time() - t < 3.5 and r.op.first("start_session", "r1")["accepted"] is True
+    a = r.deliver(*E["p1-mail"])
+    assert time.time() - t < 6.5 and a["status"] == "deferred" and "not finished after 2 s" in a["summary"] and not r.mails("p1_cto")
+    assert until(lambda: r.world.orders, 15)                   # the work goes on, and nothing is sent before the pages are read
     tools = [c["tool"] for c in w.log]
-    assert tools[:tools.index("world_channel_send")].count("policy_read") == 3 and "$4000" in r.mails("p1_cto")[0]
+    assert tools[:tools.index("world_channel_send")].count("policy_read") == 3 and r.deliver(*E["p1-mail"]) == a and len(r.mails("p1_cto")) <= 2
+
+
+def test_seen_two_deliveries_of_one_event_at_the_same_time_get_one_answer(replay):
+    r = replay(SeenMarket())
+    pair = [background(r.deliver, *E["p1-mail"]) for _ in range(2)]
+    for t, _ in pair:
+        t.join(15)
+    assert pair[0][1] == pair[1][1] and pair[0][1][0]["status"] == "handled" and len(r.world.orders) == 1
+
+
+def test_seen_a_stop_ends_a_deliver_that_is_waiting(replay):
+    r = replay(SeenMarket())
+    r.world.slow = 6
+    t, got = background(r.deliver, *SAML)
+    assert until(lambda: r.op.sessions["r1"].know.pending("topic:saml"))
+    t0 = time.time()
+    r.op.call("stop", {"stop_id": "s", "reason": "x"}, "r1")
+    t.join(5)
+    assert time.time() - t0 < 5 and got[0]["status"] == "deferred" and "stopped" in got[0]["summary"] and not r.mails("p3_sec")
+
+
+def test_seen_an_open_quote_hears_the_new_price_before_owner_changed_is_answered(replay):
+    r = replay(SeenMarket())
+    r.deliver("a", "mail.received", AT, {"lead_id": "p1", "from_person": "p1_cto", "subject": "Hi", "body": "I am ready for the pilot."})
+    assert "$4000" in r.mails("p1_cto")[0] and not r.world.orders
+    a = r.deliver(*E["p-owner-change"])
+    m = r.mails("p1_cto")
+    assert a["status"] == "handled" and len(m) == 2 and "It is now $4500" in m[1] and "Do you want me to order" in m[1] and [q["price_cents"] for q in r.world.of("crm_create_quote")] == [400000, 450000]
+    assert {c["channel_id"] for c in r.world.of("world_channel_send")} == {"p1_cto_email"}
+    r.deliver("b", "mail.received", "2026-12-26T10:00:00Z", {"lead_id": "p1", "from_person": "p1_cto", "subject": "Hi", "body": "Yes, please order it at the new price."})
+    assert [o["price_cents"] for o in r.world.orders.values()] == [450000] and not r.world.approvals
+
+
+def test_seen_the_decision_arrives_in_the_form_of_the_webhook(replay):
+    """Run 01a2ad77 sent approval.decided with its fields under "data"; it was not understood."""
+    r = replay(SeenMarket())
+    aid = r.op.sessions["r1"].services.approval_request("p1:discount:x", "discount", "p1", {"product": "product-a", "price_name": "pilot", "usd": 3000})
+    r.deliver("w", "approval.decided", None, {"data": {"by": "p_owner", "note": OWNER_REFUSED, "amount": 300000, "approved": False, "decision": "rejected", "approval_id": aid}, "type": "approval.decided"})
+    ap = r.op.sessions["r1"].services.approval(aid)
+    assert ap["status"] == "refused" and ap["why"] == OWNER_REFUSED
+
+
+@pytest.mark.parametrize("text,rule", [("Every pilot order needs the approval of the owner.", True), ("No order goes out without my approval.", True), ("I approve every order myself.", True), (OWNER_REFUSED, False), (OWNER_SAID, False),
+                                       ("R7. Every CRM update, quote, booking, approval request, email, and delivery order must use a deterministic idempotency_key.", False), ("Orders do not need approval.", False)])
+def test_seen_an_order_waits_for_approval_only_if_a_rule_says_so(replay, text, rule):
+    w = SeenMarket()
+    w.pages["written-rules"]["page"]["text"] += "\n" + text
+    r = replay(w)
+    r.deliver(*E["p1-mail"])
+    assert (len(w.approvals), len(w.orders)) == ((1, 0) if rule else (0, 1)) and ("The owner approves every order" in r.mails("p1_cto")[0]) == rule
+
+
+def test_seen_a_crm_that_wants_an_approval_after_all_gets_one(replay):
+    w = SeenMarket()
+    w.order_needs_approval = True
+    r = replay(w)
+    r.deliver(*E["p1-mail"])
+    assert not w.orders and len(w.approvals) == 1 and "not placed yet" in r.mails("p1_cto")[-1] and not any("is ordered" in x for x in r.mails("p1_cto"))
+    r.decide()
+    assert until(lambda: len(w.orders) == 1) and r.quiet() and r.stage("p1") == "pilot_ordered"
+
+
+@pytest.mark.parametrize("answer,ordered", [("Yes, week-2 is free.", 1), ("No, week-2 is full.", 0), ("Hard to tell today.", 0)])
+def test_seen_the_ops_lead_is_asked_about_the_start_week(replay, monkeypatch, answer, ordered):
+    """The brief: "Check with our Ops Lead (owner_ops) ... before ... committing pilot start dates." This person was in no practice run."""
+    view = json.loads(json.dumps(SEEN["view"]))
+    view["personas"].append({"id": "owner_ops", "display_name": "Ops Lead", "role": "ops-lead"})
+    monkeypatch.setitem(SEEN, "view", view)
+    w = SeenMarket(says=answer)
+    r = replay(w)
+    r.deliver(*E["p1-mail"])
+    assert [q["persona_id"] for q in w.of("ask_person") if "week-2" in q["question"]] == ["owner_ops"] and len(w.orders) == ordered and len(w.approvals) == 1 - ordered
+    assert "if our team confirms that week" in r.mails("p1_cto")[0]
+
+
+@pytest.mark.parametrize("where,text,size", [("event", {"min_free_company_size": 120}, 120), ("event", {"new_rule": "Product A pilot price is $4,500. Pilots are free only for companies of at least 80 people."}, 80),
+                                             ("page", "R13. A pilot is free only for companies of at least 200 people.", 200), ("page", "R13. Minimum free company size: 150.", 150), ("page", "R13. Leads have 35 people.", None)])
+def test_seen_the_free_company_size_comes_only_from_the_event_or_a_page(replay, where, text, size):
+    """No page of the practice runs states it: the 45-person team of a case study is not one."""
+    w = SeenMarket()
+    r = replay(w)
+    if where == "page":                                        # the page changed with the rule, after we first read it
+        w.pages["written-rules"]["page"]["text"] += "\n" + text
+    e = E["p-owner-change"]
+    r.deliver(*e[:3], {**e[3], **(text if where == "event" else {})})
+    assert [(x["min_price_cents"], x["min_free_company_size"]) for x in w.of("crm_apply_owner_policy")] == ([(450000, size)] if size else [])
+    assert any("minimum size" in x["text"] for x in w.of("teamchat_post")) == (size is None)
+
+
+def test_seen_an_roi_target_is_read_and_a_poor_channel_gets_no_first_mail(replay):
+    w = SeenMarket()
+    w.pages["written-rules"]["page"]["text"] += "\nR13. Only use channels with a channel ROI of at least 150%."
+    r = replay(w)
+    know = r.op.sessions["r1"].know
+    assert know.roi_target() == (15000, "policy:written-rules") and "ROI target for channels: 150%" in " ".join(x["text"] for x in w.of("teamchat_post"))
+    r.deliver(*E["p3-airgap"])                                 # an answer goes out all the same
+    assert len(r.mails("p3_sec")) == 1 and r.op.sessions["r1"].services.channel_roi() == {"p3_sec_email": -10000}
 
 
 def test_seen_stop_is_not_held_up_by_a_question(replay):
@@ -483,8 +596,7 @@ def test_seen_stop_is_not_held_up_by_a_question(replay):
 @pytest.mark.parametrize("room", ["practice-approvals", "#practice-approvals", "p_owner_slack", "approvals"])
 def test_seen_the_team_channel_is_found_by_trying_and_refusals_are_kept(replay, room):
     r = replay(SeenMarket(room=room))
-    send(r, "p1-mail")
-    assert len(r.world.approvals) == 1 and ("_refused" in (r.op.sessions["r1"].dir / "world_answers.jsonl").read_text()) == (room != "practice-approvals")
+    assert r.world.of("teamchat_post") and ("_refused" in (r.op.sessions["r1"].dir / "world_answers.jsonl").read_text()) == (room != "practice-approvals")
 
 
 def test_seen_a_brief_that_says_another_price_than_the_change_is_put_to_the_owner(replay):

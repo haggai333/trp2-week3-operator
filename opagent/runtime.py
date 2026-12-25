@@ -229,7 +229,7 @@ class Runtime:
                 self.store.run("UPDATE jobs SET status='held', why=? WHERE id=?", str(e)[:200], job["id"])
                 self.store.tell_owner(self.clock.now(), "job held", job["subject"], f"{job['kind']} failed {n + 1} times")
             else:
-                self.store.run("UPDATE jobs SET attempts=attempts+1, due=? WHERE id=?", self.clock.now() + RETRY_S[n], job["id"])
+                self.store.run("UPDATE jobs SET attempts=attempts+1, due=?, why=? WHERE id=?", self.clock.now() + RETRY_S[n], str(e)[:200], job["id"])
             self.trace.step(trigger=job["id"], agent=None, prospect=job["subject"], action="job", decision="held" if n >= len(RETRY_S) else "retry later",
                             reason=f"{type(e).__name__} {e}"[:200])
 
@@ -690,7 +690,7 @@ class Runtime:
         self._state(pid, "pilot_ordered", job["id"], f"{prod['id']} {oid}")
         if prod["delivery"]["channel"] == "factory-contract-v1":
             s.add_job(f"track:{oid}:1", "track", pid, self.clock.now() + DAY, {"order": oid})
-        self.trace.step(trigger=job["id"], agent=agent["id"], prospect=pid, action="order placed", tier=3, tier_name=TIERS[3], decision="approved by owner",
+        self.trace.step(trigger=job["id"], agent=agent["id"], prospect=pid, action="order placed", tier=3, tier_name=TIERS[3], decision="no approval needed" if pay.get("standing") else "approved by owner",
                         reason=f"${pay['usd']:g}", approval=ap["id"], key=oid)
 
     def _order(self, ap, prod, p) -> tuple[str, dict]:

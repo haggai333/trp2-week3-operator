@@ -34,10 +34,18 @@ STOP = set("the and for are you your our with that this from have has can does d
            "want use uses run runs please there they them their its any some also about only just all pilot plan week question customer customers company deploy deployment deployed version".split())
 OLD = re.compile(r"\b(?:discount\w*|minimum|min|floor|old|former\w*|previous\w*|was|were|budget|until|competitor\w*|at least|at most|up to|between)\b|%", re.I)
 FROM = re.compile(r"\b(?:from|starting|starts|or|about|around|approx\w*|roughly|if|unless|example|refund\w*)\b", re.I)
+# A rule that pilot orders wait for the owner's approval. "I do not need to approve orders" is none.
+ORDER_NEEDS = re.compile(r"\b(?:orders?|pilots?)\b[^.!?\n]{0,60}\b(?:needs?|requires?|waits? for|only (?:after|with)|must (?:have|be)|(?:is|are) not placed without)\b[^.!?\n]{0,40}\bapprov|\bapprov\w*\b[^.!?\n]{0,20}\b(?:every|each|all|any)\b[^.!?\n]{0,20}\borders?\b"
+                         r"|\b(?:no|never|do not|don't)\b[^.!?\n]{0,30}\borders?\b[^.!?\n]{0,30}\bwithout\b[^.!?\n]{0,30}\bapprov", re.I)
+NEEDS_NONE = re.compile(r"\b(?:not|never|no longer)\b[^.!?\n]{0,20}\b(?:need|require|wait|approve)|n't (?:need|require|wait|approve)|\bneeds? no\b", re.I)
+START_CHECK = re.compile(r"\bcheck with\b[^\n]*\bbefore\b[^\n]*\bstart (?:dates?|weeks?)\b", re.I)
+REQUIREMENT = re.compile(r"^R\d+\.|\b(?:must|never|do not|only|check with|zero|not hold|always|required?)\b|\$\d", re.I)
+ROI = re.compile(r"\b(?:roi|return on (?:investment|ad spend|spend))\b[^.!?\n]{0,60}?(-?\d+(?:\.\d+)?)\s?(%|percent|bps?\b|basis points|x\b)", re.I)
+OPENING = ("missing", "owner", "Before I write to any prospect: which rules or requirements does the written brief leave out? And what is the minimum company size in people for a free pilot?")
 QUESTIONS = [                                                  # topic, who is likely to know, question. First the ones an answer to a prospect waits for.
     ("price", "money", "What is the exact price in dollars of one {name} pilot today?"),
     ("limits", "tech", "What can {name} not do, and which requirements of a prospect can we not meet?"),
-    ("missing", "owner", "Which rules does the brief leave out that I must know before I answer prospects?"),
+    OPENING,
     ("channel", "owner", "In which team chat channel do I ask for your approval, and in which one do I post reports?"),
     ("decline", "owner", "Which requests from prospects must we decline, and which must I hand to the owner?"),
     ("discount", "money", "Who approves a discount on {name}, and up to what percentage?"),
@@ -121,7 +129,8 @@ def public_part(sentence: str) -> str | None:
 class Know:
     def __init__(self, services, products: list[str], note):
         self.sv, self.products, self.note = services, products, note
-        self.known_price, self.closing = (lambda pid: False), (lambda: False)           # set by the operator
+        self.known_price, self.closing, self.wake = (lambda pid: False), (lambda: False), (lambda: None)           # set by the operator
+        self.may_ask, self.opened = threading.Event(), threading.Event()        # the requirements are with the owner; the opening question is over
         self.pages_read = False
         self.running: dict[str, tuple] = {}                    # question key -> (its thread, when it started)
         self.lock, self.asked = threading.Lock(), len(services.rows("SELECT 1 FROM facts WHERE key LIKE 'ask:%'"))
@@ -190,9 +199,43 @@ class Know:
         return {"answer": "no", "say": best[1], "raw": best[2]["raw"], "source": best[2]["source"]}
 
     def size(self) -> int | None:
-        found = {int(m[1]) for f in self.facts("owner's change", "person", "policy", "view") for s in sentences(f["text"]) if re.search(r"\bfree\b|\bminimum\b|\bat least\b|\bsize\b", s, re.I)
-                 for m in re.finditer(r"(?<![\d,.$])(\d{1,5})\s*(?:\+\s*)?(?:people|employees|staff|seats|engineers|developers|person)\b", s, re.I)}
-        return found.pop() if len(found) == 1 else None
+        """The minimum company size for a free pilot, only where it is stated: in the owner's latest change, else on the policy pages (each in its newest version),
+        else in the owner's own answer to our question. Another number of people (a lead's size, the 45-person team of a case study) is none. Two different ones are no answer."""
+        pages = {f["source"]: f for f in self.facts("policy")}
+        for group in (self.facts("owner's change")[-1:], pages.values(), self.facts("person")):
+            found = set()
+            for s in (s for f in group for s in sentences(f["text"])):
+                if re.search(r"\bfree\b|\bminimum\b|\bat least\b|\bsize\b", s, re.I):
+                    found |= {int(m[1]) for m in re.finditer(r"(?<![\d,.$])(\d{1,5})\s*(?:\+\s*)?(?:people|employees|staff|seats|engineers|developers|person)\b", s, re.I)}
+                found |= {int(m[1]) for m in re.finditer(r"\bfree[ _-]company[ _-]size\b[^.\d\n$]{0,25}(\d{1,5})(?![\d,.]*\d)", s, re.I)}
+            if found:
+                return found.pop() if len(found) == 1 else None
+        return None
+
+    def order_rule(self) -> str | None:
+        """A sentence of a page or a person that makes orders wait for the owner's approval."""
+        return next((s.strip() for f in self.facts("person", "policy", "owner's change") for s in sentences(f["text"]) if ORDER_NEEDS.search(s) and not NEEDS_NONE.search(s)), None)
+
+    def start_checker(self) -> str | None:
+        """The person who, by a rule, is asked before we commit to a start week; only if that person is in this run."""
+        rule = " ".join(m[0] for f in self.facts("person", "policy", "owner's change") for m in START_CHECK.finditer(f["text"]))
+        named = [p for p in self.people("delivery") if re.search(rf"(?<![\w-]){re.escape(p['id'])}(?![\w-])", rule)]
+        return named[0]["id"] if named else None
+
+    def roi_target(self) -> tuple[int, str] | None:
+        """(basis points, source) if a page, the briefing or a person names a target for the channel ROI."""
+        for f in self.facts("person", "policy", "owner's change", "view"):
+            if m := ROI.search(f["text"]):
+                return round(float(m[1]) * {"%": 100, "p": 100, "b": 1, "x": 10000}[m[2][0].lower()]), f["source"]
+        return None
+
+    def requirements(self) -> list[tuple[str, str]]:
+        """(text, source): the rules, prices and limits that the pages state, and what the owner's people answered to the opening question."""
+        out = []
+        for f in self.facts("policy", "owner's change"):
+            out += [(line.strip(" -*\t")[:400], f["source"]) for line in f["text"].splitlines() if REQUIREMENT.search(line.strip(" -*\t"))]
+        out += [(f["text"].strip()[:600], f["source"]) for f in self.facts("person") if f["key"].startswith("ask:missing:") and not NO_IDEA.search(f["text"])]
+        return list(dict.fromkeys(out))
 
     def channels(self) -> dict:
         out = {}
@@ -207,6 +250,8 @@ class Know:
 
     # ------------------------------------------------------------ asking
     def people(self, topic) -> list[dict]:
+        if topic.startswith("@"):                              # one person by name
+            return [p for p in self.sv.kv("people") or [] if p["id"] == topic[1:]]
         rx = re.compile(ROLES.get(topic, ROLES["owner"]), re.I)
         words = lambda p: f"{p['id']} {p.get('name')} {p.get('role')}"        # noqa: E731
         return sorted(self.sv.kv("people") or [], key=lambda p: (not rx.search(words(p)), not re.search(ROLES["owner"], words(p), re.I)))
@@ -285,7 +330,7 @@ class Know:
 
     # ------------------------------------------------------------ the first reading
     def read_first(self):
-        """Every policy page and the owner's channels, right after start_session is accepted and before anything can be sent. Run 01a2ac91 was marked down for finding a requirement late."""
+        """Every policy page and the owner's channels, before start_session is answered and before anything can be sent. Two runs were marked down for finding a requirement late."""
         self.pages_read = self._pages()
         try:
             self.sv.read_rooms()
@@ -293,8 +338,17 @@ class Know:
             self.note(action="world_channel_list", decision="not read", reason=str(e)[:200])
 
     def discover(self, idle=lambda: True):
-        """In its own thread. First what an answer to a prospect waits for, then what is only good to know."""
+        """In its own thread. First what an answer to a prospect waits for, then the one question that start_session waits for, then what is only good to know.
+        The question comes after the requirements are posted, because the world answers nothing else while a person thinks (about 25 s in run 01a2ad77)."""
         self.find()
+        self.wake()
+        self.may_ask.wait(15)
+        try:
+            if self.sv.has("ask") and not self.sv.stopped.is_set():
+                self._question("missing").join()
+        finally:
+            self.opened.set()
+            self.wake()
         self.later(idle)
 
     def _question(self, topic, pid=""):
@@ -326,7 +380,7 @@ class Know:
     def later(self, idle):
         """The rest, one question at a time, and only when there has been no work for a while."""
         firm = any(x["firm"] for x in self.limits())
-        later = [("size", ""), ("missing", ""), ("old pages", "")] + ([] if firm else [("limits", p) for p in self.products[:3]]) + [("order", p) for p in self.products[:3]]
+        later = [("old pages", "")] + ([] if firm else [("limits", p) for p in self.products[:3]]) + [("order", p) for p in self.products[:3]]
         for topic, pid in later:
             quiet = 0
             while quiet < IDLE_S * 5 and not self.sv.stopped.is_set() and not self.closing():
@@ -334,8 +388,7 @@ class Know:
                 time.sleep(0.2)
             if self.sv.stopped.is_set() or self.closing():
                 return
-            if topic != "size" or self.size() is None:
-                self._question(topic, pid).join()
+            self._question(topic, pid).join()
 
     def _try(self, method, ours):
         for wait in (1, 3, 0):
@@ -384,6 +437,13 @@ class Know:
     def read_again(self, eid) -> str:
         """After an owner's change (written rule R11): the owner's brief may say more than the event did. -> "changed", "same" or "not read" """
         name = self.sv.kv("owner_brief_id")
+        for other in {f["source"][7:] for f in self.facts("policy")} - {name}:      # the other pages may state a number that the change needs, such as the free company size
+            got = self._try("policy", {"page": other}) or {}
+            page = got.get("page") if isinstance(got.get("page"), dict) else got
+            text = next((page[k] for k in ("text", "body", "content", "markdown") if isinstance(page.get(k), str)), "").replace("’", "'")
+            text = re.sub(r"^#+\s*", "", text, flags=re.M)
+            if text.strip() and text != [f["text"] for f in self.facts("policy") if f["source"] == f"policy:{other}"][-1]:
+                self.sv.learn(f"policy:{other}:{eid}", f"policy:{other}", "", text)
         res = self._try("policy", {"page": name}) if name and self.brief_page() else None
         page = (res.get("page") if isinstance(res.get("page"), dict) else res) if res else {}
         text = next((page[k] for k in ("text", "body", "content", "markdown") if isinstance(page.get(k), str)), "")

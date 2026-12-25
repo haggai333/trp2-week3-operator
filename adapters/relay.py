@@ -28,6 +28,7 @@ log = logging.getLogger("relay")
 RELAY_URL = "https://simhours.10academy.org/api/mcp/relay"
 MAX_POLLERS = 3
 HEARTBEAT_S = 60
+WEBHOOK_BUDGET_S = 6     # Sim Hours waits 10 s for a webhook (run 01a2ad77), 60 s or more for a deliver
 CONFIRM_S = 5            # a second Ctrl+C within this time stops the agent
 
 
@@ -155,7 +156,7 @@ class Relay:
             timing = {"work_s": round(t_work - t0, 3), "reply_s": round(t_end - t_work, 3), "since_sent_s": round(t_end - sent_ts(item), 3)}
             jsonl(self.raw_log, {"t": t_end, "dir": "out", "message_id": mid, "kind": item.get("kind"),
                             "tool": item.get("tool"), "reply": args, "relay_status": res, "timing": timing})
-            if timing["since_sent_s"] > 2 or str((res or {}).get("status")) == "expired":
+            if timing["since_sent_s"] > (55 if _tool(item) in ("start_session", "deliver") and item.get("kind") == "call" else 2) or str((res or {}).get("status")) == "expired":
                 log.warning("SLOW REPLY %s %s: %s, relay status %s", item.get("kind"), mid, timing,
                             (res or {}).get("status"))
         except Exception as e:  # noqa: BLE001
@@ -178,7 +179,7 @@ class Relay:
             if kind == "webhook":                              # the contract uses deliver; Week 2 sent some events this way
                 body = item.get("body") if isinstance(item.get("body"), dict) else {}
                 await asyncio.to_thread(self.op.call, "deliver", {"event_id": str(item.get("webhook_id") or item.get("message_id")), "kind": str(item.get("type") or "unknown"),
-                                        "virtual_now": body.get("virtual_now"), "payload": body}, run_id)
+                                        "virtual_now": body.get("virtual_now"), "payload": body}, run_id, WEBHOOK_BUDGET_S)
                 return {}, None
             if kind == "call":                                 # in a thread: a stop may wait for a write, and polls must go on
                 return await asyncio.to_thread(self.op.call, _tool(item), args, run_id), None

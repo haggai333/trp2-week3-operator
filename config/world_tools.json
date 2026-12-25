@@ -11,7 +11,8 @@
     "manual_brief = {run_id: {\"products\": [...], \"rules\": {...}}}: a person's answers to open questions about the brief (adapters/brief.py). It fills gaps only; a later change of a known price goes into manual_changes.",
     "stages = our state -> their pipeline stage; null = not written. team_channels = used only if neither the briefing, the pages nor the people name a channel; 'approvals' is our guess.",
     "price_cents is the price they pay, after a discount; discount_pct says how much was taken off. That reading of the two fields is ours.",
-    "refused_if = an answer that says no without being an error."
+    "refused_if = an answer that says no without being an error.",
+    "order_without_approval = true: an order at the price in force, with the prospect's written yes, is placed without an approval id, as the owner wrote in run 01a2ad77 and Haggai decided on 25 Dec. Any other price, a discount, or a rule of a page or person that asks for approval still waits for it. Without this line every order waits."
   ],
   "tools": {
     "prospects": {
@@ -611,24 +612,28 @@
     },
     "approval.decided": {
       "approval": [
+        "data.approval_id",
         "approval_id",
         "request_id",
         "approval.id",
         "id"
       ],
       "status": [
+        "data.decision",
         "decision",
         "status",
         "approved",
         "approval.status"
       ],
       "why": [
+        "data.note",
         "reason",
         "why",
         "note",
         "comment"
       ],
       "amount": [
+        "data.amount",
         "amount"
       ]
     },
@@ -754,5 +759,6 @@
   },
   "team_channels": [
     "approvals"
-  ]
+  ],
+  "order_without_approval": true
 }

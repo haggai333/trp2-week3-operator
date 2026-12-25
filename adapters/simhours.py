@@ -1,7 +1,7 @@
 """The Sim Hours world: our actions -> the world's MCP tools (config/world_tools.json), and deliver payloads -> our events.
 
 The tool names and input fields are the real ones (practice run 01a2ac18). The answers of the CRM reads, quotes, opt-outs, slots, channels and mail were seen in run
-01a2ac91; bookings, approvals, orders, team chat and people were not, so several paths are tried and the first answer of every tool is kept (runs/simhours/<run>/world_answers.jsonl; its shape in traces/simhours/<run>/).
+01a2ac91, those of approvals, team chat, metrics and people in run 01a2ad77; bookings, orders and discounts were not, so several paths are tried and the first answer of every tool is kept (runs/simhours/<run>/world_answers.jsonl; its shape in traces/simhours/<run>/).
 An action without a mapped tool writes nothing.
 Every write has a stable key (prospect + step) and a row in `writes`, written BEFORE the call:
   done    -> the stored result is returned, the world is not called
@@ -23,7 +23,7 @@ from .mcpconn import MCPConn, ToolError
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "world_tools.json"
 RETRY_WAIT_S = 3
 CALL_TIMEOUT_S = 60      # longer than two questions that the world works off one after the other
-SLOW = {"ask_person": 75}                # in run 01a2ac91 an answer seems to have taken about 21 s
+SLOW = {"ask_person": 75}                # an answer took about 25 s in run 01a2ad77, and the world answered nothing else meanwhile
 MAX_QUESTIONS = 2                        # at the same time
 MAX_TIMEOUTS, MAX_CALLS = 2, 8           # per key: two unknown results, or eight calls in all, then a person looks at it
 SCHEMA = """
@@ -716,8 +716,13 @@ class SimHoursServices:
         self.keep("team_rooms", [v for x in rooms for v in (str(x.get("handle") or "").lstrip("#@"), x.get("handle"), x["id"]) if v])
 
     def metrics(self) -> dict | None:
-        """Reach, spend and channel ROI as the world counts them. Only read and kept, nothing is decided from it."""
+        """Reach, spend and channel ROI as the world counts them."""
         return self._read_tool("metrics", {})
+
+    def channel_roi(self) -> dict[str, int]:
+        """channel -> ROI in basis points, only for channels that cost something. -10000 = nothing came back."""
+        rows = (self.metrics() or {}).get("by_channel")
+        return {c: round((x.get("revenue_cents", 0) - x["spend_cents"]) / x["spend_cents"] * 10000) for c, x in (rows.items() if isinstance(rows, dict) else ()) if isinstance(x, dict) and x.get("spend_cents")}
 
     def owner_post(self, key, text):
         channels = self.team_channels("reports")
@@ -777,13 +782,18 @@ class SimHoursServices:
     def owner_policy(self, eid, cents, size):
         self._write("owner_policy", f"owner-policy:{eid}", {"min_price_cents": cents, "min_free_company_size": size})
 
+    def standing(self, basis, prospect, payload):
+        """No request to the owner: an order at the price in force needs none (run 01a2ad77). Kept with the approvals, so that the policy check reads one place."""
+        self.run("INSERT OR IGNORE INTO approvals VALUES(?,?,'pilot_order',?,?,'approved',?)", basis, basis, prospect, json.dumps({**payload, "standing": True}), "price in force, no approval needed")
+
     def approval(self, approval_id):
         """Our request, with the decision that Sim Hours delivered. A prospect's text never reaches this table."""
         r = self.rows("SELECT * FROM approvals WHERE id=?", approval_id)
         return {**r[0], "payload": json.loads(r[0]["payload"])} if r else None
 
     def submit_order(self, order):
-        if (self.approval(order.get("approval_id")) or {}).get("status") != "approved":        # checked here too, live
+        ap = self.approval(order.get("approval_id") or order.get("basis")) or {}
+        if ap.get("status") != "approved" or bool(ap["payload"].get("standing")) != ("basis" in order):        # checked here too, live
             raise Refused("submit_order said no: there is no approval of the owner for it")
         res = self._write("submit_order", order["order_id"], order)
         return {"accepted": res.get("accepted") is not False, "product_id": order["product_id"]}

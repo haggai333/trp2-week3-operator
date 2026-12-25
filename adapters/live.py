@@ -2,7 +2,8 @@
 
 Three kinds of reply are answered in code, because they can mean one thing only and a wrong step costs a customer:
 - they ask for a call or a pilot: offer open times and the price, and ask. A call is booked when they pick a time (or say "any time").
-  A pilot is ordered only with BOTH their own clear yes AND the owner's approval. Their yes is an answer to our written price, or a plain written
+  A pilot is ordered only with their own clear yes. At the price in force that is enough (the owner's written answer in run 01a2ad77); any other price, a discount,
+  or a rule of a page or person that asks for it needs the owner's approval id as well. Their yes is an answer to our written price, or a plain written
   request to order a product by its name while its standard price holds (then our reply confirms product, price and week);
 - they ask whether we can do something: if a page forbids to claim it, say no at once; else ask the owner's people. After a no the lead is declined, or handed to
   the owner with the reason if a written rule says so (R3 of run 01a2ac91);
@@ -19,7 +20,7 @@ from opagent.policy import MONEY, OPT_OUT, WITHDRAWS, Decision, Policy, maybe_op
 from opagent.runtime import Later, Retry, Runtime
 
 from .base import ServiceDown, ServiceTimeout
-from .know import HAND_OVER, about_same
+from .know import HAND_OVER, SAYS_NO, about_same
 from .simhours import Refused, Waiting, lead_of
 
 WANTS_ORDER = re.compile(r"\b(?:order|buy|purchase|start|go ahead with|sign up for|ready for|take)\b[^.!?\n]{0,60}\bpilot\b|\bpilot\b[^.!?\n]{0,30}\border(?:ed)?\b", re.I)
@@ -29,10 +30,11 @@ A_TIME = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\btomorrow\
 ORDERS_NOW = re.compile(r"\b(?:to|and|we|i|please|we'll|i'll|let's|us|now)\s+(?:now |also )?(?:order|buy|purchase)\b|^\W*(?:order|buy|purchase)\b", re.I)
 ONLY_MAYBE = re.compile(r"\b(?:if|unless|once|before|until|after|when|maybe|perhaps|might|may|could|would(?! like to)|consider\w*|thinking|interested|whether|how|in order to|later|someday|eventually|almost|nearly|(?:want|need)\w* to (?:discuss|talk|know|see))\b", re.I)
 ANY_TIME = re.compile(r"\b(?:any ?time|whenever|any (?:slot|day)|either (?:one|time|slot|is|works)|(?:first|earliest) (?:available|open|possible)|(?:you|your) (?:choose|pick|choice)|(?:all|both) (?:work|are fine))\b", re.I)
-SAYS_YES = re.compile(r"\b(?:(?:i|we) (?:accept|agree|confirm)|yes to|go ahead|sign us up|we'?ll take it|place the order|(?:price|offer) (?:is fine|is ok(?:ay)?|works))\b", re.I)
+SAYS_YES = re.compile(r"\b(?:(?:i|we) (?:accept|agree|confirm)|yes to|go ahead|sign us up|we'?ll take it|place the order|^\W*yes\b[^.!?\n]{0,15}\border\b|(?:price|offer) (?:is fine|is ok(?:ay)?|works))\b", re.I)
 BARE_YES = re.compile(r"^\W*(?:yes|yes,? please|agreed|confirmed|ok(?:ay)?|sure|deal)\W*$", re.I)
 ABOUT_CALL = re.compile(r"\b(?:call|meeting|slot|time|calendar|demo)\b", re.I)
 ABOUT_ORDER = re.compile(r"\b(?:pilot|order|price|offer|buy|purchase)\b", re.I)
+SAYS_YES_TO = re.compile(r"^\W*(?:yes|sure|of course|ok(?:ay)?|confirmed)\b|\b(?:is|are) (?:fine|ok(?:ay)?|free|open|possible)\b|\b(?:can|may) start\b", re.I)
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 NOT_YET = re.compile(r"\b(?:not|never|cannot)\b|n't\b|\bdiscount\b|%", re.I)
@@ -79,11 +81,15 @@ def pick_slot(text: str, slots: list[dict]) -> tuple[dict | None, bool]:
 
 
 class LivePolicy(Policy):
+    no_approval = staticmethod(lambda pid, prod, usd: False)   # set by the runtime
+
     def _submit_order(self, a, pid, job):
         """Rule 9 with a second key: the approval must belong to a clear yes of the prospect to exactly this price."""
         d = super()._submit_order(a, pid, job)
         if d.ok:
             pay = self.services.approval(str(a["approval"]))["payload"]
+            if pay.get("standing") and not self.no_approval(pid, pay["product"], pay["usd"]):
+                return Decision(3, False, "this order needs the owner's approval: its price is not in force any more, or a rule asks for it", 9)
             yes = self.store.get(f"yes:{pid}:{pay['product']}")
             if not yes or yes["usd"] != pay["usd"] or not self.store.one("SELECT 1 x FROM messages WHERE ref=? AND prospect=? AND dir='in'", yes["ref"], pid):
                 return Decision(4, False, "the prospect has not said yes to this price in their own words", 9)
@@ -106,6 +112,7 @@ class LiveRuntime(Runtime):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.policy = LivePolicy(self.store, self.registry, self.services, self.clock)
+        self.policy.no_approval = self._no_approval
 
     # ------------------------------------------------------------ in
     def ingest(self):
@@ -169,10 +176,22 @@ class LiveRuntime(Runtime):
         return None
 
     def candidates(self):
-        """No first message without an approved text. In a run the brief has to give one."""
+        """No first message without an approved text. In a run the brief has to give one. And none on a channel whose ROI is below a target that somebody named:
+        then the owner decides. An answer to somebody who wrote to us always goes out on their own channel."""
         if not any(p["templates"]["first"]["approved"] for p in self.registry.products().values()):
             return []
-        return [c for c in super().candidates() if "~" not in c["id"]]
+        found, target = [c for c in super().candidates() if "~" not in c["id"]], self.know.roi_target() if self.know else None
+        if not found or not target or self.services.lacks("metrics"):
+            return found
+        try:
+            low = {c for c, roi in self.services.channel_roi().items() if roi < target[0]}
+            out = [c for c in found if self.services.channel(c["id"]) not in low]
+        except (ServiceDown, ServiceTimeout):
+            return []                                          # not known now: tomorrow's plan looks again
+        if len(out) < len(found) and not self.store.get("roi_asked"):
+            self.store.put("roi_asked", True)
+            self.store.tell_owner(self.clock.now(), "question about the brief", None, f"The ROI of {', '.join(sorted(low))} is below {target[0] / 100:g}% ({target[1]}). I send no first messages there. May I go on?")
+        return out
 
     def _do_score_fit(self, agent, job, a, i):
         before = self.store.prospect(job["subject"])["state"]
@@ -375,11 +394,12 @@ class LiveRuntime(Runtime):
             if prod in self.registry.products() and not self.services.price_hold():
                 if self._said_yes(pid, prod, text, ref):
                     self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They wrote: \"{text[:300]}\""}, 0, job["id"])
-                    lines.append("The owner approves every order, so I have asked for that approval now and will write when I have it.")
+                    lines.append("I have your yes. I will write as soon as the order is placed." if self._no_approval(pid, prod) else
+                                 "The owner approves every order, so I have asked for that approval now and will write when I have it.")
                 elif direct := self._orders_now(pid, prod, text):
-                    lines.append(self._confirmed(prod, text))
+                    lines.append(self._confirmed(pid, prod, text))
                 else:
-                    lines.append(self._terms(prod, text))
+                    lines.append(self._terms(pid, prod, text))
             else:
                 lines.append("I have noted that you want a pilot. I am confirming the price with the owner and will write when I have it.")
                 self.store.add_job(f"close:{pid}:{ref}", "close", pid, now + 5, {"ref": ref})
@@ -391,8 +411,11 @@ class LiveRuntime(Runtime):
         if direct:
             self._ask_for_direct(agent, job, prod, text)
 
-    def _confirmed(self, prod, text):
-        return (f"I confirm what you asked for: the {self.registry.products()[prod]['name']} pilot at {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. The owner approves every order, with its price and its start, so I am asking for that approval "
+    def _confirmed(self, pid, prod, text):
+        what = f"I confirm what you asked for: the {self.registry.products()[prod]['name']} pilot at {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}"
+        if self._no_approval(pid, prod):
+            return what + (", if our team confirms that week" if self.know and self.know.start_checker() else "") + ". I will write as soon as the order is placed. If anything here is not right, tell me."
+        return (what + ". The owner approves every order, with its price and its start, so I am asking for that approval "
                 "now. Nothing is ordered before I have it. If anything here is not right, tell me and I will stop the order.")
 
     def _ask_for_direct(self, agent, job, prod, text):
@@ -403,9 +426,10 @@ class LiveRuntime(Runtime):
         self.store.put(f"yes:{pid}:{prod}", {"ref": job["data"]["ref"], "usd": quote["usd"], "direct": True})
         self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They ordered in writing at the standard price: \"{text[:300]}\""}, 2, job["id"])
 
-    def _terms(self, prod, text):
+    def _terms(self, pid, prod, text):
         return (f"The price of the {self.registry.products()[prod]['name']} pilot is {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. Do you want me to order it at this price? "
-                "If you write that you accept, I will ask the owner, who approves every order. Nothing is ordered before that.")
+                + ("If you write that you accept, I will place the order. Nothing is ordered before that." if self._no_approval(pid, prod) else
+                   "If you write that you accept, I will ask the owner, who approves every order. Nothing is ordered before that."))
 
     def _job_close(self, job):
         """They want a pilot whose price was not known: it is offered as soon as it is."""
@@ -414,7 +438,7 @@ class LiveRuntime(Runtime):
         if prod not in self.registry.products() or self.services.price_hold():
             raise Retry("waiting: the price of this product is not known yet")
         agent, direct = self.registry.agents()["conversation"], self._orders_now(job["subject"], prod, text)
-        self._say(agent, job, prod, self._confirmed(prod, text) if direct else self._terms(prod, text))
+        self._say(agent, job, prod, self._confirmed(job["subject"], prod, text) if direct else self._terms(job["subject"], prod, text))
         if direct:
             self._ask_for_direct(agent, job, prod, text)
 
@@ -526,9 +550,39 @@ class LiveRuntime(Runtime):
             n = self.store.one("SELECT COUNT(*) n FROM orders WHERE prospect=?", pid)["n"] + 1
             words = " ".join(m["body"] for m in self.store.q("SELECT body FROM messages WHERE prospect=? AND dir='in' ORDER BY id DESC LIMIT 5", pid))
             payload = {"order_id": f"order-{pid}-{payload['product']}-{n}", "start_week": self._week(words), **payload}
+            if not payload.get("price_approval") and self._no_approval(pid, payload["product"], payload["usd"]):
+                return self._order_now(pid, payload)
         if kind == "discount" and (m := re.search(r"(\d{1,2})\s?(?:%|percent)", self._latest(pid))):
             payload = {**payload, "pct": int(m[1])}
         return super()._ask(pid, kind, payload)
+
+    def _no_approval(self, pid, prod, usd=None) -> bool:
+        """An order at the price in force needs no approval of the owner. In force: the standard price of the brief or the owner's people, or the owner's own later change.
+        Not for a price that only another page states, not after a discount, and not if a page or a person says that orders need approval."""
+        entry = self.registry.products().get(prod)
+        if self.services.config.get().get("order_without_approval") is not True or not entry or self.services.price_hold() or self.store.get(f"needs_approval:{pid}"):
+            return False
+        name = self._order_price(prod)
+        now = entry["prices"][name]["usd"]
+        known = entry["price_version"] > 1 or (self.services.kv(f"standard:{prod}") or {}).get("usd") == now
+        return known and self.policy.price(pid, prod, name) == now and usd in (None, now) and not (self.know and self.know.order_rule())
+
+    def _order_now(self, pid, payload) -> str:
+        basis, now = f"in-force:{payload['order_id']}", self.clock.now()
+        self.services.standing(basis, pid, payload)
+        with self.store.tx():
+            self.store.run("INSERT OR IGNORE INTO approvals(id,key,kind,prospect,payload,status,t) VALUES(?,?,'pilot_order',?,?,'pending',?)", basis, basis, pid, json.dumps({**payload, "standing": True}), now)
+            self.store.add_job(f"order:{basis}", "order", pid, now, {"approval": basis})
+        self.trace.step(trigger=basis, agent=None, prospect=pid, action="pilot order", tier=3, decision="no approval needed", rule=9, reason=f"${payload['usd']:g} is the price in force, and they said yes in writing")
+        return basis
+
+    def _approval_after_all(self, ap, why):
+        """The order at the price in force cannot go out like this: the owner decides, as with any exception."""
+        pid, pay = ap["prospect"], {k: v for k, v in ap["payload"].items() if k not in ("standing", "order_id")}
+        self.store.put(f"needs_approval:{pid}", why)
+        self.store.run("UPDATE approvals SET status='superseded' WHERE id=?", ap["id"])
+        self.store.run("UPDATE orders SET status='refused', state='failed' WHERE approval=?", ap["id"])
+        self._ask(pid, "pilot_order", {**pay, "detail": f"{why}. {pay.get('detail') or ''}"[:600]})
 
     def _do_request_approval(self, agent, job, a, i):
         """No order is prepared before they said yes, in their own words, to a price they have in writing. Else: the price and the question."""
@@ -536,8 +590,14 @@ class LiveRuntime(Runtime):
         if a.get("kind") == "pilot_order" and prod in self.registry.products():
             text = self._source_text(job)[0]
             if not self._said_yes(pid, prod, text, job["data"].get("ref", "")):
-                self._send(pid, f"{job['id']}:{i}", self._terms(prod, text), prod, agent["id"], job["id"])
+                self._send(pid, f"{job['id']}:{i}", self._terms(pid, prod, text), prod, agent["id"], job["id"])
                 return "stop"
+            if self.store.get(f"ordering:{job['id']}"):        # this very mail is ordered already, and only its answer has to be sent again
+                return None
+            out = super()._do_request_approval(agent, job, a, i)
+            if out is None:
+                self.store.put(f"ordering:{job['id']}", True)
+            return out
         return super()._do_request_approval(agent, job, a, i)
 
     def _job_decision(self, job):
@@ -559,8 +619,17 @@ class LiveRuntime(Runtime):
         if self.store.one("SELECT actions FROM jobs WHERE id=?", job["id"])["actions"] is None:
             ap = self.services.approval(job["data"]["approval"])
             pay = ap["payload"]
+            if pay.get("standing") and (who := self.know.start_checker() if self.know else None):
+                name = (self.registry.products().get(pay["product"]) or {}).get("name", pay["product"])
+                said = self.know.answer(f"start:{pay['order_id']}", f"May one {name} pilot for a new customer start in {pay['start_week']}? Please answer yes or no.", f"@{who}")
+                if said is None:
+                    self._put_back(job)
+                if not said or not SAYS_YES_TO.search(said[0]["text"]) or SAYS_NO.search(said[0]["text"]):
+                    self._approval_after_all(ap, f"{who} did not confirm the start in {pay['start_week']}: " + (f"\"{said[0]['text'][:200]}\"" if said else "no answer"))
+                    self._send(job["subject"], f"{job['id']}:week", "Your order is not placed yet. I am checking the start week with the owner and will write when I know more.", None, "code", job["id"])
+                    return
             name = (self.registry.products().get(pay["product"]) or {}).get("name", pay["product"])
-            body = f"The owner approved your order. The {name} pilot is ordered" + (f", with a start in {pay['start_week']}" if pay.get("start_week") else "") + ". I will write when its state changes."
+            body = ("Your order is placed." if pay.get("standing") else "The owner approved your order.") + f" The {name} pilot is ordered" + (f" at {{price:{self._order_price(pay['product'])}}}" if pay.get("standing") else "") + (f", with a start in {pay['start_week']}" if pay.get("start_week") else "") + ". I will write when its state changes."
             self.store.run("UPDATE jobs SET actions=? WHERE id=?", json.dumps([{"type": "submit_order", "approval": ap["id"]}, {"type": "send_order_update", "product": pay["product"], "body": body}]), job["id"])
         super()._job_order(job)
 
@@ -568,13 +637,23 @@ class LiveRuntime(Runtime):
         oid, order = super()._order(ap, prod, p)
         pay = ap["payload"]
         oid = pay.get("order_id") or oid
-        text = f"{prod['name']} pilot for {p['company']}, start in {pay.get('start_week')}. Price ${pay['usd']:g}. Approved by the owner: {ap['id']}."
+        text = f"{prod['name']} pilot for {p['company']}, start in {pay.get('start_week')}. Price ${pay['usd']:g}. " + ("This is the price in force; the customer ordered in writing." if pay.get("standing") else f"Approved by the owner: {ap['id']}.")
+        if pay.get("standing"):                                # no approval id: there is none, and none is made up
+            order = {**{k: v for k, v in order.items() if k != "approval_id"}, "basis": ap["id"]}
         return oid, {**order, "order_id": oid, "product_id": prod["id"], "lead_id": lead_of(p["id"]), "client_name": p["company"] or lead_of(p["id"]), "request_text": text,
                      "price_cents": round(pay["usd"] * 100), "start_week": pay.get("start_week") or self._week("")}
 
     def _do_submit_order(self, agent, job, a, i):
-        super()._do_submit_order(agent, job, a, i)
-        self.store.tell_owner(self.clock.now(), "order placed", job["subject"], f"Approval {a['approval']}")
+        ap = self.services.approval(a["approval"])
+        try:
+            super()._do_submit_order(agent, job, a, i)
+        except Refused as e:
+            if not (ap["payload"].get("standing") and "approv" in str(e).lower().replace("crm_submit_delivery_order", "")):
+                raise
+            self._approval_after_all(ap, f"The CRM wants your approval for this order: {str(e)[:200]}")
+            return
+        pay = ap["payload"]
+        self.store.tell_owner(self.clock.now(), "order placed", job["subject"], f"{pay['product']} at ${pay['usd']:g}, start in {pay.get('start_week')}. It is the price in force, so I did not ask for approval" if pay.get("standing") else f"Approval {a['approval']}")
 
     def _do_send_order_update(self, agent, job, a, i):
         """"Your pilot is ordered" is only said when it is. The policy check may have refused the order a moment ago."""
@@ -587,10 +666,53 @@ class LiveRuntime(Runtime):
     def tick(self, limit=200):
         for r in self.services.rows("SELECT key FROM kv WHERE key LIKE 'change:%'"):
             self.store.add_job(f"policy:{r['key'][7:]}", "policy", None, self.clock.now(), {"key": r["key"]})
+            if self.store.get(f"policy_waits:{r['key'][7:]}") and self.know and self.know.size() is not None:
+                self.store.put(f"policy_waits:{r['key'][7:]}", False)
+                self.store.run("UPDATE jobs SET status='pending', attempts=0, due=? WHERE id=? AND status='done'", self.clock.now(), f"policy:{r['key'][7:]}")
         done = super().tick(limit)
-        if not self.killed() and not self.services.stopped.is_set():
-            self._report()
+        for _ in range(6):                                     # all of it now: a deliver is answered after this
+            if self.killed() or self.services.stopped.is_set() or not self._report():
+                break
         return done
+
+    def unfinished(self) -> list[str]:
+        """What a deliver still waits for: work that is due now or within seconds (a try after a short fault, a question that is on its way).
+        Not what was tried and waits for something from outside (a price, a calendar, a mapping), and not what is planned for another day."""
+        now = self.clock.now()
+        outside = lambda j: j["attempts"] and str(j["why"]).startswith("waiting:") and "no connection" not in j["why"]        # noqa: E731
+        jobs = [j["id"] for j in self.store.q("SELECT id,why,attempts FROM jobs WHERE status='pending' AND due<=?", now + 25) if not outside(j)]
+        return jobs + (["report"] if not self.services.lacks("owner_post") and (self.store.get("post_after") or 0) <= now and self._to_post() else [])
+
+    # --- a changed price: everybody who has the old one in writing hears it, on their own channel
+    def _report_old_quotes(self):
+        prices = {k: {n: x["usd"] for n, x in v["prices"].items()} for k, v in self.registry.products().items()}
+        if self.store.get("prices_reported") != prices:
+            for q in self.store.q("SELECT prospect,product,price_name,MAX(id) id FROM commitments WHERE kind='quote' AND status='open' GROUP BY prospect,product,price_name"):
+                was = self.store.one("SELECT usd FROM commitments WHERE id=?", q["id"])["usd"]
+                if q["product"] in prices and q["price_name"] == self._order_price(q["product"]) and (now_usd := self.policy.price(q["prospect"], q["product"], q["price_name"])) != was:
+                    self.store.add_job(f"new_price:{q['id']}:{now_usd:g}", "new_price", q["prospect"], self.clock.now(), {"product": q["product"]})
+        super()._report_old_quotes()
+
+    def _job_new_price(self, job):
+        pid, prod = job["subject"], job["data"]["product"]
+        if self.store.opted_out(pid) or self.policy.contact_paused(pid) or self.store.prospect(pid)["state"] in ("declined", "opted_out", "forgotten"):
+            return
+        name = self.registry.products()[prod]["name"]
+        if self.store.one("SELECT 1 x FROM orders WHERE prospect=? AND product=? AND state!='failed'", pid, prod):
+            self._send(pid, job["id"], f"For your information: the price of the {name} pilot has changed for new orders. Your order was placed before the change, so it keeps its price and its start. You do not need to do anything.", None, "code", job["id"])
+            return
+        if self.services.price_hold():
+            raise Retry("waiting: another change of the price is not understood yet")
+        price = f"The price of the {name} pilot has changed. It is now {{price:{self._order_price(prod)}}}. "
+        if self.store.one("SELECT 1 x FROM approvals WHERE prospect=? AND kind IN ('pilot_order','old_price') AND status='pending'", pid):
+            body = price + "Your request at the earlier price is with the owner. Nothing is ordered yet, and I will write when it is decided."
+        else:
+            body = price + "The price I gave you before no longer holds, and nothing is ordered. Do you want me to order it at the new price? " + (
+                "If you write that you accept, I will place the order." if self._no_approval(pid, prod) else "If you write that you accept, I will ask the owner, who approves every order.")
+        # Not through _perform: that would first ask the owner which of the two prices holds. Written rule R1 answers it: only the price in force is quoted.
+        if wrong := self.policy._body({"product": prod, "body": body}, pid):
+            raise Retry(f"the text was refused: {wrong.reason}")
+        self._send(pid, job["id"], body, prod, "code", job["id"])
 
     def _job_policy(self, job):
         """An owner's change also goes into the CRM. It needs both numbers; a number that nobody gave us is asked for and never made up."""
@@ -605,14 +727,11 @@ class LiveRuntime(Runtime):
                     self.store.tell_owner(self.clock.now(), "owner change", None, f"Your brief now says ${page[name]['usd']:g} for {pid} ({name}), your last change said ${entry['prices'][name]['usd']:g}. I use your change. Is that right?")
         cents, size = new.get("min_price_cents") or self.services.kv("policy_cents"), new.get("min_free_company_size")
         size = size if size is not None else self.services.kv("policy_size")
-        if size is None and self.know:
+        if size is None and self.know:                         # asked in the opening question; a later answer brings this job back, see tick()
             size = self.know.size()
-            if size is None:
-                if self.know.answer(f"size:{eid}", "How many people must a company have, at least, for a free pilot? Please give the number.", "owner") is None:
-                    self._put_back(job)
-                size = self.know.size()
         if self.services.lacks("owner_policy"):
             return
+        self.store.put(f"policy_waits:{eid}", cents is None or size is None)
         if cents is None or size is None:
             missing = "the minimum pilot price" if cents is None else "the minimum size of a company for a free pilot"
             self.store.tell_owner(self.clock.now(), "owner change", None, f"I use your change from now on. I could not enter it in the CRM, because it also wants {missing}. What is it?")
@@ -623,13 +742,13 @@ class LiveRuntime(Runtime):
         self.store.tell_owner(self.clock.now(), "owner change", None, f"In the CRM: minimum pilot price {cents} cents, minimum free company size {size}")
 
     def _report(self):
-        """What the owner has to know goes into the team chat, several lines in one message. The text is fixed before it is sent, so a retry is the same message."""
+        """What the owner has to know goes into the team chat, several lines in one message. The text is fixed before it is sent, so a retry is the same message. -> True if one was posted"""
         s = self.store
         if self.services.lacks("owner_post"):
             return
         todo = s.get("posting")
         if not todo:
-            rows = s.q(f"SELECT * FROM owner_log WHERE id>? AND kind IN ({','.join('?' * len(TO_OWNER))}) ORDER BY id LIMIT 12", s.get("posted") or 0, *TO_OWNER)
+            rows = self._to_post()
             text, last = "", None
             for r in rows:
                 line = f"[{r['kind']}]" + (f" {lead_of(r['prospect'])}" if r["prospect"] else "") + f": {r['text']}"[:900]
@@ -652,3 +771,7 @@ class LiveRuntime(Runtime):
                 return
         s.put("posted", todo["last"])
         s.put("posting", None)
+        return True
+
+    def _to_post(self):
+        return self.store.q(f"SELECT * FROM owner_log WHERE id>? AND kind IN ({','.join('?' * len(TO_OWNER))}) ORDER BY id LIMIT 12", self.store.get("posted") or 0, *TO_OWNER)

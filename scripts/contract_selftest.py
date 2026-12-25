@@ -140,7 +140,8 @@ def main():
     check("the stop of a contract check does not stop the real run", ask("status", run_id=R)[0].get("state") in ("idle", "working"))
 
     # --- stop in the middle of work
-    ask("start_session", start("run-2", (w2 := FakeWorld([(f"p{i}", f"Person {i}") for i in range(12)], latency=0.4)).block()), "run-2")
+    w2 = FakeWorld([(f"p{i}", f"Person {i}") for i in range(12)], latency=0.4)
+    threading.Thread(target=ask, args=("start_session", start("run-2", w2.block()), "run-2"), daemon=True).start()      # it answers when its work is done; the stop comes before that
     until(lambda: len(w2.of("mail")) >= 2)
     a, s = ask("stop", {"stop_id": "k1", "reason": "self-test", "virtual_now": DAY1}, "run-2")
     at_stop = len(w2.writes)

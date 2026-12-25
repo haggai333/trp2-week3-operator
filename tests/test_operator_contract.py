@@ -1,4 +1,4 @@
-import asyncio, base64, copy, json, secrets, sqlite3, time, urllib.error, urllib.request
+import asyncio, base64, copy, json, secrets, sqlite3, threading, time, urllib.error, urllib.request
 
 import pytest
 
@@ -225,7 +225,8 @@ def test_a_restart_keeps_answers_and_the_stop_and_waits_for_a_token(rig):
 def test_stop_waits_for_the_write_that_is_on_its_way(rig):
     r = rig()
     r.world.latency = 0.5
-    r.start()
+    threading.Thread(target=r.start, daemon=True).start()      # it answers when the first work is done; the stop comes before that
+    assert until(lambda: "r1" in r.op.sessions)
     assert until(lambda: r.sv.gate.locked())
     r.op.call("stop", {"stop_id": "s"}, "r1")
     n = len(r.world.writes)
