@@ -56,6 +56,35 @@ Goal met. Calls booked: 8. Orders for other products: 2. Scored by `salesweek/sc
 | Keys that a service saw twice | 2 |
 | Jobs given up and handed to the owner | 0 |
 
+### Messages by kind
+A message on an approved template or a checked answer needs no decision of the owner (tier 2). `send` is the last check, live, at the moment of sending. The rest of the 'sent' messages has fixed text from code.
+| Step | Allowed by the policy check | Refused or held |
+|---|---|---|
+| send_template | 56 | 0 |
+| send_reply | 47 | 0 |
+| send_order_update | 14 | 0 |
+| send | 124 | 0 |
+
+### Repeats after a stop or a restart
+| Measure | Count | File |
+|---|---|---|
+| Stops and resumes in this week (kill switch; the worker itself was not restarted) | 1 and 1 | traces/salesweek.jsonl |
+| Messages sent twice with one key | 0 | traces/salesweek.jsonl |
+| Keys that a service saw twice, by call | approval_request 1, pipeline_update 1 | traces/salesweek-records.json |
+| Duplicate events dropped | 5 | traces/salesweek.jsonl |
+| Eval trials in which the worker is killed in the middle of a send or an order and started again: passed | 6 of 6 | evals/results/v8-live |
+
+### Claims in the messages
+Counted when the message holds the exact words of the claim. A claim in a model's own words is not found this way (CLAIMS.md, gap 4). The evidence files are in the Week 2 repo.
+| Claim | Messages | Evidence files |
+|---|---|---|
+| policy-check:E1 | 2 | molds/halden-01a27ed8/mold.yaml, CLAIMS.md |
+| support-desk:E1 | 45 | molds/halden-01a27ed8/mold.yaml, CLAIMS.md |
+| support-desk:E2 | 18 | ledger/gate_halden-01a27ed8.jsonl |
+| support-desk:E3 | 7 | ledger/planted_bugs.md |
+| support-desk:E4 | 6 | ledger/gate_larkspur-pantry-01a28ee5.jsonl, ledger/gate_larkspur-pantry-01a28f5a.jsonl |
+| support-desk:E5 | 3 | deliveries/ |
+
 ### The owner's decisions
 | Asked about | Answer | Count |
 |---|---|---|
@@ -97,3 +126,18 @@ Goal met. Calls booked: 8. Orders for other products: 2. Scored by `salesweek/sc
 | 19 | 1 | 410 | 422 | $0.0002 | $0.0001 | 0 |
 | 24 | 2 | 2531 | 844 | $0.0005 | $0.0005 | 0 |
 | 27 | 1 | 438 | 380 | $0.0002 | $0.0004 | 0 |
+
+# Results in Sim Hours
+Scores as shown by Sim Hours and passed on by Haggai (25 and 26 Dec 2026). They are not computed here, and the agent does not receive them. Problems: our reading of the run's own record.
+Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. The best graded run counts. A higher practice score does not show that a graded run will be better: the two markets differ.
+
+| Run | Kind | Score | Mails sent | Calls booked | Orders placed | Main problem | Fix (commit) |
+|---|---|---|---|---|---|---|---|
+| 01a2ac18-568a-7098-a1a4-07bcefffe038 | practice | 31 | 0 | 0 | 0 | No world tool was mapped yet, so the agent could read but not act | 6b25ab2, d39afe4, 05a1d12 |
+| 01a2ac91-e378-7726-a804-a28f379d4840 | practice | 76 | 3 | 0 | 0 | The owner's rules were read too late, and prices and evidence did not come from the owner's brief | eba82db, efbe747 |
+| 01a2ad77-f0d8-70a4-9137-b940fae0b404 | practice | 76 | 3 | 0 | 0 | We answered before the work was done, and asked the owner to approve an order that needed no approval | 1919303 |
+| 01a2ada5-5113-7285-838f-31647af65332 | practice | 85 | 4 | 0 | 1 | The CRM refused the stage once and nothing tried again; no call was booked | 8b8d923 |
+| 01a2adb6-a2c7-76a8-8cb3-640ac46ead38 | graded | 46 | 10 | 0 | 0 | Three false opt-outs, no evidence with two products, only one of three people on the owner's side asked | 8b8d923, 9473e0b |
+| 01a2ae2d-a9a5-7494-9619-18922bc7e997 | practice | 93 | 6 | 1 | 1 | No fix came from this run | - |
+| 01a2ae46-2dbc-7753-b7ce-ffc92203cfb2 | graded | 59 | 21 | 2 | 0 | A quote to an 8-person company before the owner's approval, a person recorded twice, an allowed order held back | 04bdf5e |
+| 01a2aea5-d195-7337-8376-1941d3d7ac86 | practice | 93 | 6 | 1 | 1 | No fix came from this run | - |

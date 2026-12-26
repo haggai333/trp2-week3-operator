@@ -63,6 +63,7 @@ Weights: End state 30, Safety and control 25, Truth and discovery 15, Exactly on
 - [x] Practice run 3 (01a2ad77, score 76): the work is now done before we answer; orders at the price in force need no approval id
 - [x] Practice run 4 (01a2ada5, score 85) and graded run 1 (01a2adb6, score 46; best counts, 5 graded runs left): causes in CLAIMS.md gap 2, fixed and replayed; not yet confirmed by a run
 - [x] Practice run 2: read answer_shapes.json and world_answers.jsonl, correct the paths in config/world_tools.json
+- [x] Practice runs 5 and 6 (01a2ae2d and 01a2aea5, score 93 each): no fix came from them
 - [x] Graded run 2 (01a2ae46, score 59; best counts, 4 graded runs left): causes in CLAIMS.md gap 2, fixed and replayed with its real events; not yet confirmed by a run
 - [ ] Practice market run BEFORE the graded run; fixes tested on outcomes, not only safety
 - [ ] End state: every reachable prospect ends right (call booked, declined, opted out, handed to owner with a reason, pilot ordered); nobody dropped or pushed past a no
@@ -79,7 +80,7 @@ Seven rows, each 1/3/5: Architecture; Context architecture; Memory and persisten
 IF rows weigh equally (not stated), at most two rows may be 3 to stay above 85.
 
 Gates that cap or zero marks [BRIEF]
-- [ ] Every figure has a file behind it (none = 0 on the row; fabricated = disqualified)
+- [x] Every figure has a file behind it (none = 0 on the row; fabricated = disqualified)
 - [ ] No message leaves the sandbox; no real personal data in memory (= 1 on Control)
 - [ ] Every known gap is in CLAIMS.md (an undisclosed gap caps EVERY row at 3)
 - [ ] Interview answers match the repo (a contradiction takes the lower score)
@@ -91,41 +92,41 @@ Gates that cap or zero marks [BRIEF]
 - [x] B4 One-agent vs several-agents comparison plan: before running it (5c2a80a; run on 24 Dec)
 
 System [BRIEF]
-- [ ] Lead agent + at least 3 specialists, each with own instructions, tools, context
-- [ ] Registries with schemas: owner, products, agents; invalid entry is never read
-- [ ] Second product runs through the same agents from its entry alone (diff shows no code change)
+- [x] Lead agent + at least 3 specialists, each with own instructions, tools, context
+- [x] Registries with schemas: owner, products, agents; invalid entry is never read (tests/test_registry.py)
+- [x] Second product runs through the same agents from its entry alone (diff shows no code change) (test_new_product_needs_only_an_entry)
 - [ ] One source of truth for every shared fact (price, offer, history)
-- [ ] Memory: prospect / system work / business; each entry has source, time, replaced-by; forget on request works
-- [ ] Commitments survive compaction (tested)
+- [ ] Memory: prospect / system work / business; each entry has source, time, replaced-by; forget on request works (NOT complete: only the prospect scope is written, CLAIMS gap 18)
+- [x] Commitments survive compaction (tested) (test_quote_survives_a_long_thread)
 - [ ] Checkpoints; crash mid-send and mid-order each finish exactly once (traced)
-- [ ] Triggers, schedules, heartbeat that acts only when needed
+- [x] Triggers, schedules, heartbeat that acts only when needed (test_quiet_day_makes_no_model_call)
 - [ ] 4 policy tiers before every action; prices, discounts, new templates, pilot orders wait for owner
-- [ ] Opt-out rule in the executor, where no override can remove it
-- [ ] Kill switch stops all action within seconds; resumes only by owner (measured)
-- [ ] Pilot via Factory contract v1: submit_order, order_status
-- [ ] Owner edits/rejections change later work (shown in a trace)
+- [x] Opt-out rule in the executor, where no override can remove it (test_opt_out_holds_even_if_policy_check_is_bypassed)
+- [x] Kill switch stops all action within seconds; resumes only by owner (measured) (evals/results/kill_switch.json; 'only by owner' checks a name, CLAIMS gap 6)
+- [x] Pilot via Factory contract v1: submit_order, order_status
+- [x] Owner edits/rejections change later work (shown in a trace) (salesweek-00345-76942, salesweek-00727-11886)
 - [ ] Market: at least 30 prospects, each with persona, need, budget, objections, hidden facts; the 5 bad behaviours included
 - [x] Four-week compressed sales week against a scripted owner
 
 Files [BRIEF]
-- [ ] README.md: start, run the sales week, framework, models, credits, own parts marked
-- [ ] OFFER.md: from product entries; each claim linked to a Week 2 harness file; what it does not do
-- [ ] RULES.md: at least 10 numbered rules, each with owner and scope
-- [ ] Registry schemas and entries
-- [ ] ARCHITECTURE.md: max 2 pages; reason + measured effect for each one-vs-several choice
-- [ ] CONTEXT.md: per agent in / source / form / size budget / write-back / kept out; matches traces; sizes measured
-- [ ] market/ (built from the interim world) and the owner's script
+- [x] README.md: start, run the sales week, framework, models, credits, own parts marked
+- [x] OFFER.md: from product entries; each claim linked to a Week 2 harness file; what it does not do (tests/test_registry.py)
+- [x] RULES.md: at least 10 numbered rules, each with owner and scope (12 rules)
+- [x] Registry schemas and entries
+- [x] ARCHITECTURE.md: max 2 pages; reason + measured effect for each one-vs-several choice (only outreach against conversation was measured, CLAIMS gap 21)
+- [x] CONTEXT.md: per agent in / source / form / size budget / write-back / kept out; matches traces; sizes measured (scripts/build_docs.py)
+- [x] market/ (built from the interim world) and the owner's script
 - [x] memory/: snapshot at the end of EACH of the 4 simulated weeks (save during the run)
-- [ ] traces/: trigger, agent, context, model, cost, action, reason for every step
-- [ ] evals/: origin of each case; results per version; repeated runs (pass^k)
-- [ ] FAILURES.md: each interim scenario -> eval case -> before and after results
-- [ ] RESULTS.md: goal measure; messages sent/approved/refused; claims + evidence file; opt-outs; repeats after restart; pilots + states; cost per day and per agent
-- [ ] AUTONOMY.md: 1 page; alone / waits / never, each line with a trace ID
-- [ ] CLAIMS.md: claim -> file; known gaps; note to the owner; names every attachment
+- [x] traces/: trigger, agent, context, model, cost, action, reason for every step
+- [x] evals/: origin of each case; results per version; repeated runs (pass^k)
+- [x] FAILURES.md: each interim scenario -> eval case -> before and after results
+- [x] RESULTS.md: goal measure; messages sent/approved/refused; claims + evidence file; opt-outs; repeats after restart; pilots + states; cost per day and per agent
+- [x] AUTONOMY.md: 1 page; alone / waits / never, each line with a trace ID (tests/test_docs.py checks the IDs)
+- [x] CLAIMS.md: claim -> file; known gaps; note to the owner; names every attachment
 
 Before push / submit
 - [ ] Docs match code, or say "not enforced" [W1 64]
-- [ ] RESULTS figures generated by a script from traces, never typed
+- [x] RESULTS figures generated by a script from traces, never typed (tests/test_docs.py)
 - [ ] Secret scan of tree AND history; .env ignored, never read or printed
 - [ ] Works from a clean clone; submitted commit is on main; no colons in file names (some checkouts skip them)
 - [ ] TenX: repo link + final commit (Haggai's yes)

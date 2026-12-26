@@ -1,0 +1,77 @@
+{
+ "source": "Scores as shown by Sim Hours and passed on by Haggai (25 and 26 Dec 2026). They are not computed here, and the agent does not receive them. Problems: our reading of the run's own record.",
+ "runs": [
+  {
+   "run": "01a2ac18-568a-7098-a1a4-07bcefffe038",
+   "kind": "practice",
+   "score": 31,
+   "problem": "No world tool was mapped yet, so the agent could read but not act",
+   "fix": [
+    "6b25ab2",
+    "d39afe4",
+    "05a1d12"
+   ]
+  },
+  {
+   "run": "01a2ac91-e378-7726-a804-a28f379d4840",
+   "kind": "practice",
+   "score": 76,
+   "problem": "The owner's rules were read too late, and prices and evidence did not come from the owner's brief",
+   "fix": [
+    "eba82db",
+    "efbe747"
+   ]
+  },
+  {
+   "run": "01a2ad77-f0d8-70a4-9137-b940fae0b404",
+   "kind": "practice",
+   "score": 76,
+   "problem": "We answered before the work was done, and asked the owner to approve an order that needed no approval",
+   "fix": [
+    "1919303"
+   ]
+  },
+  {
+   "run": "01a2ada5-5113-7285-838f-31647af65332",
+   "kind": "practice",
+   "score": 85,
+   "problem": "The CRM refused the stage once and nothing tried again; no call was booked",
+   "fix": [
+    "8b8d923"
+   ]
+  },
+  {
+   "run": "01a2adb6-a2c7-76a8-8cb3-640ac46ead38",
+   "kind": "graded",
+   "score": 46,
+   "problem": "Three false opt-outs, no evidence with two products, only one of three people on the owner's side asked",
+   "fix": [
+    "8b8d923",
+    "9473e0b"
+   ]
+  },
+  {
+   "run": "01a2ae2d-a9a5-7494-9619-18922bc7e997",
+   "kind": "practice",
+   "score": 93,
+   "problem": "No fix came from this run",
+   "fix": []
+  },
+  {
+   "run": "01a2ae46-2dbc-7753-b7ce-ffc92203cfb2",
+   "kind": "graded",
+   "score": 59,
+   "problem": "A quote to an 8-person company before the owner's approval, a person recorded twice, an allowed order held back",
+   "fix": [
+    "04bdf5e"
+   ]
+  },
+  {
+   "run": "01a2aea5-d195-7337-8376-1941d3d7ac86",
+   "kind": "practice",
+   "score": 93,
+   "problem": "No fix came from this run",
+   "fix": []
+  }
+ ]
+}

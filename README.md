@@ -3,6 +3,7 @@ An agent system that finds small online shops, writes to them, answers with evid
 **Every company, person, price and message is simulated. No message leaves the local sandbox.**
 
 Status: v8. The four-week sales week is in [RESULTS.md](RESULTS.md) (real model). Every result names the model that made it: the **fake model** or a **real model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
+The scores of the Sim Hours runs are in [RESULTS.md](RESULTS.md#results-in-sim-hours).
 
 ## Start
 ```bash
@@ -12,6 +13,8 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m salesweek.run --out runs/try1              # a four-week sales week, fake model
 .venv/bin/python -m salesweek.score runs/try1                  # score the run against GOAL.md, from stored facts
 .venv/bin/python -m salesweek.results runs/try1 --out runs/try1/RESULTS.md
+.venv/bin/python -m salesweek.results --official               # RESULTS.md again, from the records in traces/
+.venv/bin/python scripts/build_docs.py                         # the measured tables in CONTEXT.md and FAILURES.md
 OPAGENT_ENDPOINT_TOKEN=<16+ characters> .venv/bin/python -m adapters.http_endpoint --folder runs/http    # local endpoint, GET /health
 .venv/bin/python scripts/contract_selftest.py                  # a fake Sim Hours calls the agent; fake model, no key
 .venv/bin/python scripts/measure_kill_switch.py                # stop time of the kill switch
@@ -29,7 +32,7 @@ The agent connects out to Sim Hours' relay, so no public URL is needed.
 ```
 It is ready when it prints `listening on the relay`. After that it prints a line every minute; if the lines stop, it is not running and Sim Hours gets a 504.
 One Ctrl+C does not stop it, two within 5 seconds do (to copy text from a terminal, use Ctrl+Shift+C). After a restart, wait about 25 seconds before a check: the relay may still give a call to a poll of the ended process. Run only one at a time, and do not restart it during a run: the world token is kept in memory only.
-- State and full logs go to `runs/simhours/` (not committed). The world's tool list and the field names of each event go to `traces/simhours/<run>/`.
+- State and full logs go to `runs/simhours/` (not committed). The world's tool list and the field names of each event go to `traces/simhours/<run>/`. After a run, its `trace.jsonl` (steps, without the text of mails) is copied there by hand and its score is added to `evals/results/simhours-runs.json`.
 - `config/world_tools.json` maps our actions to the world's tools. All tools of the practice runs are mapped. Not all of their answers have been seen yet (CLAIMS.md, gap 2). The file is read again when it changes, so it can be filled in while the agent runs.
 - `start_session` and `deliver` are answered when the work is done, after 50 s and 100 s at most (`adapters/operator.py`). So an answer can take a minute; that is no fault.
 - `adapters/know.py` reads every policy page and the briefing before `start_session` is answered, and asks everybody on the owner's side what neither states. Buyers are asked once, when they write to us. Every fact keeps its source. `adapters/live.py` holds what the agent does only in a Sim Hours run.
@@ -47,6 +50,8 @@ One Ctrl+C does not stop it, two within 5 seconds do (to copy text from a termin
 | `evals/` | Cases, raw results per version, generated summary |
 | `forecasts/`, `RESULTS.md` | The forecast pushed before the official week, the result, and the two compared |
 | `traces/`, `memory/` | The official week: every step, and the agent's memory at the end of each week |
+| `ARCHITECTURE.md`, `CONTEXT.md`, `AUTONOMY.md` | The agents and why they are split; what each one sees; what it may do alone |
+| `CLAIMS.md`, `FAILURES.md` | Claims with their files, known gaps, note to the owner; failures and fixes |
 | `sim/` | The interim world and scenarios |
 
 ## Own parts and credits

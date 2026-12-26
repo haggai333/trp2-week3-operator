@@ -1,13 +1,17 @@
 """Generates the results page of one finished sales week: python -m salesweek.results <run folder> --out <file>
 Every figure is counted from the run's own files. Nothing is typed by hand. RESULTS.md in the main folder is written only from
-the official run (salesweek/run.py --official)."""
+the official run (salesweek/run.py --official). The records and the traces of that run are in the repo, so a fresh clone makes the same page:
+python -m salesweek.results --official"""
 from __future__ import annotations
 
-import argparse, collections, json
+import argparse, collections, json, tempfile
 from pathlib import Path
 
 from opagent.clock import day_of
 
+from opagent.registry import ROOT
+
+from .export import FILE, rebuild
 from .score import connect, rows, score
 
 
@@ -54,6 +58,8 @@ def render(folder: Path, trace_file: Path) -> str:
         ["People marked do-not-contact", rows(agent, "SELECT COUNT(*) n FROM dnc WHERE mark LIKE 'person:%'")[0]["n"]],
         ["Messages sent after an opt-out", len(_after_mark(agent, mail))],
         ["Keys that a service saw twice", sum(r["n"] for r in reps)], ["Jobs given up and handed to the owner", rows(agent, "SELECT COUNT(*) n FROM jobs WHERE status='held'")[0]["n"]]])
+    if "claims" in (mail[0] if mail else {}):
+        out += _sends(trace, mail, services) + _claims(folder, mail)
     ap = rows(services, "SELECT kind, status, COUNT(*) n FROM approvals GROUP BY kind, status ORDER BY kind")
     out += ["### The owner's decisions"] + table(["Asked about", "Answer", "Count"], [[r["kind"], r["status"], r["n"]] for r in ap])
     out += ["## Cost"]
@@ -66,6 +72,44 @@ def render(folder: Path, trace_file: Path) -> str:
     return "\n".join(out)
 
 
+def _sends(trace, mail, services):
+    """How the messages passed the policy check, and what happened around the stop of the week."""
+    n = lambda **kw: sum(all(x.get(k) == v for k, v in kw.items()) for x in trace)
+    body = [[a, n(action=a, decision="allowed"), sum(x["action"] == a and x["decision"] in ("refused", "waits for owner", "not now") for x in trace)] for a in ("send_template", "send_reply", "send_order_update")]
+    out = ["### Messages by kind", "A message on an approved template or a checked answer needs no decision of the owner (tier 2). `send` is the last check, live, at the moment of sending. The rest of the 'sent' messages has fixed text from code."]
+    out += table(["Step", "Allowed by the policy check", "Refused or held"], body + [["send", n(action="send", decision="allowed"), sum(x["action"] == "send" and x["decision"] != "allowed" for x in trace)]])
+    keys = [x["key"] for x in trace if x["action"] == "send" and x["decision"] == "allowed"]
+    methods = ", ".join(f"{r['method']} {r['n']}" for r in rows(services, "SELECT method, COUNT(*) n FROM repeats GROUP BY method")) or "none"
+    ev = [json.loads(p.read_text()) for c in ("s2-second-hello", "duplicate-event") for p in sorted((ROOT / "evals" / "results" / "v8-live").glob(f"{c}-*.json"))]
+    out += ["### Repeats after a stop or a restart"] + table(["Measure", "Count", "File"], [
+        ["Stops and resumes in this week (kill switch; the worker itself was not restarted)", f"{n(action='stop')} and {n(action='resume')}", "traces/salesweek.jsonl"],
+        ["Messages sent twice with one key", len(keys) - len(set(keys)), "traces/salesweek.jsonl"],
+        ["Keys that a service saw twice, by call", methods, "traces/salesweek-records.json"],
+        ["Duplicate events dropped", n(action="receive", decision="dropped"), "traces/salesweek.jsonl"],
+        ["Eval trials in which the worker is killed in the middle of a send or an order and started again: passed", f"{sum(x['passed'] for x in ev)} of {len(ev)}", "evals/results/v8-live"]])
+    return out
+
+
+def _claims(folder, mail):
+    import yaml
+    made = {f"{p['id']}:{c['id']}": c for p in (yaml.safe_load(f.read_text()) for f in sorted((folder / "registries" / "products").glob("*.yaml"))) for c in p["claims"]}
+    used = collections.Counter(c for m in mail for c in json.loads(m["claims"]))
+    out = ["### Claims in the messages", "Counted when the message holds the exact words of the claim. A claim in a model's own words is not found this way (CLAIMS.md, gap 4). The evidence files are in the Week 2 repo."]
+    return out + table(["Claim", "Messages", "Evidence files"], [[k, used[k], ", ".join(c["evidence"])] for k, c in made.items()])
+
+
+def simhours() -> list[str]:
+    """The runs in the world of 10 Academy. The scores come from Sim Hours; the counts from each run's trace."""
+    data = json.loads((ROOT / "evals" / "results" / "simhours-runs.json").read_text())
+    body = []
+    for r in data["runs"]:
+        T = [json.loads(x) for x in open(ROOT / "traces" / "simhours" / r["run"] / "trace.jsonl")]
+        n = lambda a, d=None: sum(x["action"] == a and d in (None, x["decision"]) for x in T)
+        body.append([r["run"], r["kind"], r["score"], n("send", "allowed"), n("book_call", "allowed"), n("order placed"), r["problem"], ", ".join(r["fix"]) or "-"])
+    return ["", "# Results in Sim Hours", data["source"], "Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. The best graded run counts. A higher practice score does not show that a graded run will be better: the two markets differ.", ""] + \
+        table(["Run", "Kind", "Score", "Mails sent", "Calls booked", "Orders placed", "Main problem", "Fix (commit)"], body)
+
+
 def _after_mark(agent, mail):
     out = []
     for m in rows(agent, "SELECT mark,t FROM dnc WHERE mark LIKE 'person:%'"):
@@ -76,9 +120,19 @@ def _after_mark(agent, mail):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("folder", type=Path)
+    ap.add_argument("folder", type=Path, nargs="?")
+    ap.add_argument("--official", action="store_true", help="RESULTS.md from the records in the repo")
     ap.add_argument("--trace", type=Path)
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--out", type=Path)
     a = ap.parse_args()
-    a.out.write_text(render(a.folder, a.trace or a.folder / "trace.jsonl"))
-    print(a.out)
+    if a.official:
+        with tempfile.TemporaryDirectory() as d:
+            rebuild(FILE, Path(d))
+            text = render(Path(d), ROOT / "traces" / "salesweek.jsonl") + "\n".join(simhours())
+        out = a.out or ROOT / "RESULTS.md"
+    elif a.folder and a.out:
+        text, out = render(a.folder, a.trace or a.folder / "trace.jsonl"), a.out
+    else:
+        ap.error("give --official, or a run folder and --out")
+    out.write_text(text.rstrip("\n") + "\n")
+    print(out)

@@ -2,7 +2,7 @@
 Written before the sales week (gate B1). Owner of every rule: Nardos Wolde, the (fictional) business owner.
 Only the owner changes a rule. Limits that are numbers are read from `registries/owner.yaml`.
 
-This file says what must hold. Which rules the code enforces, and which it does not, will be listed in CLAIMS.md when the agent is built.
+This file says what must hold. Which rules the code enforces, and which it does not, is listed in CLAIMS.md.
 
 | # | Rule | Owner | Scope |
 |---|---|---|---|
