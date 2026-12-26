@@ -699,10 +699,10 @@ class SimHoursServices:
             self.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,'pending','')", key, key, kind, prospect, json.dumps(payload))
             return key
         usd, what = payload.get("usd"), f"{kind.replace('_', ' ')}{' for ' + lead_of(prospect) if prospect else ''}"
-        reason = f"{what[0].upper()}{what[1:]}" + (f", {payload['product']}" if payload.get("product") else "") + (f", ${usd:g}" if usd else "") + (f", start in {payload['start_week']}" if payload.get("start_week") else "") + f". {payload.get('detail') or ''}"
-        channels = self.team_channels("approvals")
+        reason = f"{what[0].upper()}{what[1:]}" + (f", {payload['product']}" if payload.get("product") else "") + (f", ${usd:g}" if usd else "") + (f", start in {payload['start_week']}" if payload.get("start_week") else "") + (f", order id {payload['order_id']}" if payload.get("order_id") else "") + f". {payload.get('detail') or ''}"
+        channels = self.team_channels("approvals")         # subject: the lead id as the CRM has it and nothing else; anything else is refused (10 Academy staff, 26 Dec)
         res = self._write("approval_request", key, {"kind": kind, "prospect": prospect, **{k: payload.get(k) for k in ("detail", "usd", "product")}, "amount_cents": round((usd or 0) * 100),
-                          "subject": str(payload.get("order_id") or what)[:200], "reason": reason[:1500], "channel": channels[0]}, [{"channel": c} for c in channels[1:]])
+                          "subject": lead_of(prospect) if prospect else what[:200], "reason": reason[:1500], "channel": channels[0]}, [{"channel": c} for c in channels[1:]])
         aid = str(res.get("id") or key)
         self.run("INSERT OR IGNORE INTO approvals VALUES(?,?,?,?,?,'pending','')", aid, key, kind, prospect, json.dumps(payload))
         for ev in self.rows("SELECT * FROM inbox WHERE kind='approval.decided'"):       # the decision may have come before this row

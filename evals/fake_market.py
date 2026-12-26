@@ -198,7 +198,7 @@ class FakeMarket:
         if a["channel"] != self.team_channel:
             raise Said("unknown channel")
         aid = f"ap_{len(self.approvals) + 1}"
-        self.approvals[aid] = {"approval_id": aid, "subject": a["subject"], "amount": a["amount"], "status": self.auto_approve or "pending"}
+        self.approvals[aid] = {"approval_id": aid, "subject": a["subject"], "amount": a["amount"], "status": (self.auto_approve or "pending") if a["subject"] in self.leads else "rejected"}       # staff, 26 Dec: any other subject is refused
         return {"approval_id": aid, "ok": True, "status": "pending"}
 
     def _teamchat_post(self, a):

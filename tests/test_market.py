@@ -317,7 +317,7 @@ def test_facts_that_arrive_during_a_round_are_learned_before_a_mail_is_answered(
 def test_which_first_mails_count_as_an_order(replay, words, direct):
     r = replay()
     mail(r, "a", "p1_cto", words)
-    asked = [a for a in r.world.approvals.values() if a["subject"].startswith("order-")]
+    asked = [a for a in r.world.approvals.values() if a["subject"] == "p1" and a["amount"]]
     assert len(asked) == int(direct) and not r.world.orders
     if direct:
         assert "the Product A pilot at $4000, with a start in week-2" in r.mails("p1_cto")[0] and asked[0]["amount"] == 400000

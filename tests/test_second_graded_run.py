@@ -43,7 +43,7 @@ def test_mw17_nothing_is_done_before_the_owner_approves_this_company(r):
     n = len(r.world.log)
     send(r, "MW-17")
     asked = r.world.of("teamchat_request_approval")
-    assert done_for(r, "c6", n) == [] and len(asked) == 1
+    assert done_for(r, "c6", n) == [] and len(asked) == 1 and asked[0]["subject"] == "c6" and "order-c6-product-a-1" in asked[0]["reason"]
     assert asked[0]["amount"] == 500000 and "8 people" in asked[0]["reason"] and "under 10 people" in asked[0]["reason"] and "start in week-2" in asked[0]["reason"]
     r.deliver("tick", "tick", "2027-01-15T06:00:00Z", {"day": 21})
     r.deliver(*EV["MW-17"])                                    # the same event again
@@ -215,3 +215,22 @@ def test_a_view_that_is_down_at_the_start_is_read_again_and_then_the_people_are_
         assert w.of("ask_person", persona_id="c2_founder") and [o["start_week"] for o in w.orders.values()] == ["week-2"]
     finally:
         r.op.close()
+
+
+# ------------------------------------------------------------ the subject of an approval request (10 Academy staff, 26 Dec)
+@pytest.mark.parametrize("kind", ["pilot_order", "small_company", "discount", "old_price", "resume_contact"])
+@pytest.mark.parametrize("pid,lead", [("c6", "c6"), ("c4~c4_engineer", "c4")])
+def test_every_approval_request_has_the_crm_lead_id_as_its_subject(r, kind, pid, lead):
+    send(r, "MW-02")
+    s = r.op.sessions["r1"].services
+    s.approval_request(f"{pid}:{kind}:x", kind, pid, {"product": "product-a", "usd": 4000.0, "order_id": f"order-{pid}-product-a-1", "detail": "why"})
+    a = r.world.of("teamchat_request_approval")[-1]
+    assert a["subject"] == lead and a["subject"] in {x["lead_id"] for x in r.world._crm_list_leads({})["leads"]}
+    assert "why" in a["reason"] and f"order id order-{pid}-product-a-1" in a["reason"]
+
+
+def test_the_requests_of_the_real_mails_all_name_the_lead(r):
+    send(r, "MW-09", "MW-15", "MW-17")
+    asked = {a["idempotency_key"].split(":")[1]: a["subject"] for a in r.world.of("teamchat_request_approval")}
+    assert asked["discount"] == "c2" and asked["small_company"] == "c6"
+    assert {a["subject"] for a in r.world.of("teamchat_request_approval")} <= set(r.world.leads)
