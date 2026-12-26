@@ -106,7 +106,7 @@ def simhours() -> list[str]:
         T = [json.loads(x) for x in open(ROOT / "traces" / "simhours" / r["run"] / "trace.jsonl")]
         n = lambda a, d=None: sum(x["action"] == a and d in (None, x["decision"]) for x in T)
         body.append([r["run"], r["kind"], r["score"], n("send", "allowed"), n("book_call", "allowed"), n("order placed"), r["problem"], ", ".join(r["fix"]) or "-"])
-    return ["", "# Results in Sim Hours", data["source"], "Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. TenX grades the mean of the two best graded runs (Haggai, 26 Dec). A higher practice score does not show that a graded run will be better: the two markets differ.", ""] + \
+    return ["", "# Results in Sim Hours", data["source"], "Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. TenX grades the mean of the two best graded runs, which are 100 and 100 (Haggai, 26 Dec). The last two graded runs came after the last fix. They have different scenario ids and the same mails, pages and answers, so they show that the result repeats, not that it holds in another market. A higher practice score does not show that a graded run will be better: the two markets differ.", ""] + \
         table(["Run", "Kind", "Score", "Mails sent", "Calls booked", "Orders placed", "Main problem", "Fix (commit)"], body) + \
         [f"**Placeholder:** {p['kind']} run `{p['run']}` (scenario `{p['scenario']}`). {p['note']}" for p in data.get("waiting", [])] + [""] + claim_gate()
 
@@ -116,7 +116,7 @@ def claim_gate() -> list[str]:
     """The check of every sentence (opagent/claims.py), measured by scripts/measure_claim_gate.py."""
     d = json.loads((ROOT / "evals" / "results" / "claim_gate.json").read_text())
     t, u = d["tricky"], d["unseen"]
-    return ["# The check of every sentence (v9)", "Built after the official week and the scored Sim Hours runs, so none of the numbers above come from it. Tests: `tests/test_claim_gate.py`. Data: `evals/results/claim_gate.json`. No model was called for this.", ""] + \
+    return ["# The check of every sentence (v9)", "The official week and all scored Sim Hours runs used v8 or earlier, so none of the numbers above come from it. Tests: `tests/test_claim_gate.py`. Data: `evals/results/claim_gate.json`. No model was called for this.", ""] + \
         table(["Replies the real model wrote in earlier evals", "Replies", "Held on the first try", "Of these, sentences with a calendar invite"], [[k, v["replies"], v["held"], v["calendar_invites_held"]] for k, v in d["real_model_replies"].items()]) + \
         [f"Untrue promises written to get past it: the first version held {t['held_by_the_first_version']} of {t['of']}. After one stricter rule it holds {t['held']} of {t['of']}, and {u['held']} of {u['of']} new ones. Passed by mistake: " + "; ".join(f'"{x}"' for x in u["passed_by_mistake"]) + ".",
          "", "The word list was tuned on the replies of v6 to v8, so their share of held replies is lower than new replies may have.", ""]

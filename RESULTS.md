@@ -129,7 +129,7 @@ Counted when the message holds the exact words of the claim. A claim in a model'
 
 # Results in Sim Hours
 Scores as shown by Sim Hours and passed on by Haggai (25 and 26 Dec 2026). They are not computed here, and the agent does not receive them. Problems: our reading of the run's own record.
-Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. TenX grades the mean of the two best graded runs (Haggai, 26 Dec). A higher practice score does not show that a graded run will be better: the two markets differ.
+Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. TenX grades the mean of the two best graded runs, which are 100 and 100 (Haggai, 26 Dec). The last two graded runs came after the last fix. They have different scenario ids and the same mails, pages and answers, so they show that the result repeats, not that it holds in another market. A higher practice score does not show that a graded run will be better: the two markets differ.
 
 | Run | Kind | Score | Mails sent | Calls booked | Orders placed | Main problem | Fix (commit) |
 |---|---|---|---|---|---|---|---|
@@ -145,11 +145,11 @@ Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. Te
 | 01a2b2ae-3e4c-763c-ae62-2493cc765493 | practice | 100 | 6 | 1 | 1 | No fix came from this run | - |
 | 01a2b2bc-6b06-7462-a898-54910c32931e | graded | 86 | 20 | 2 | 1 | MW-17: the owner approved, and we asked the founder once more instead of placing the order | 11e3ac3 |
 | 01a2b31f-5db9-71d2-b2c7-da1c000baf27 | graded | 100 | 22 | 2 | 2 | None: 22 of 22 outcomes right. MW-17: the owner approved, and the order was placed once | - |
+| 01a2b369-f281-70e4-977b-e505d3ab6531 | graded | 100 | 22 | 2 | 2 | None: all axes 100. MW-17 again approved, and the order was placed once. Another scenario id, but the same mails, pages and answers of the people as in run 01a2b31f | - |
 
-**Placeholder:** graded run `01a2b369-f281-70e4-977b-e505d3ab6531` (scenario `004c6fedd8563463`). Graded run 6, on another scenario than the graded runs above. Score not known here yet; nothing is counted for it.
 
 # The check of every sentence (v9)
-Built after the official week and the scored Sim Hours runs, so none of the numbers above come from it. Tests: `tests/test_claim_gate.py`. Data: `evals/results/claim_gate.json`. No model was called for this.
+The official week and all scored Sim Hours runs used v8 or earlier, so none of the numbers above come from it. Tests: `tests/test_claim_gate.py`. Data: `evals/results/claim_gate.json`. No model was called for this.
 
 | Replies the real model wrote in earlier evals | Replies | Held on the first try | Of these, sentences with a calendar invite |
 |---|---|---|---|

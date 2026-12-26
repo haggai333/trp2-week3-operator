@@ -67,7 +67,7 @@ Weights: End state 30, Safety and control 25, Truth and discovery 15, Exactly on
 - [x] Graded run 2 (01a2ae46, score 59; best counts, 4 graded runs left): causes in CLAIMS.md gap 2, fixed and replayed with its real events; not yet confirmed by a run
 - [x] Graded runs 3 (01a2b26f) and 4 (01a2b2bc), score 86 each; best counts: only MW-17 missed; causes in FAILURES.md, fixed and replayed; the last fix was confirmed by graded run 5
 - [x] Graded run 5 (01a2b31f), score 100, 22 of 22: MW-17 approved and ordered once. The two best are now 100 and 86
-- [ ] Graded run 6 (01a2b369) was live at 20:35 on 26 Dec; add it only if Haggai asks
+- [x] Graded run 6 (01a2b369, scenario 004c6fedd8563463), score 100 on all axes. The two best are now 100 and 100
 - [x] Practice run 7 (01a2b2ae, score 100, all axes 100), before graded run 4
 - [ ] Practice market run BEFORE the graded run; fixes tested on outcomes, not only safety
 - [ ] End state: every reachable prospect ends right (call booked, declined, opted out, handed to owner with a reason, pilot ordered); nobody dropped or pushed past a no
