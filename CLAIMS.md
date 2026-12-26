@@ -19,7 +19,7 @@ Before you use it with real customers:
 | The kill switch stops actions within a second (fake model) | [evals/results/kill_switch.json](evals/results/kill_switch.json); a model call in flight can take 60 s, and its actions are then not done |
 | A crash in the middle of a send or an order has one effect | `tests/test_runtime.py`, `evals/results/v8-live/` (`s2-second-hello`, `duplicate-event`) |
 | A second product needs only a registry entry | `test_new_product_needs_only_an_entry` in `tests/test_runtime.py` |
-| No sentence leaves without evidence or an action of ours behind it; the calendar invite of the real trial is held | [tests/test_claim_gate.py](tests/test_claim_gate.py); measured in [evals/results/claim_gate.json](evals/results/claim_gate.json); limits in gap 4 |
+| Every sentence is checked for evidence or an action of ours before it is sent; the calendar invite of the real trials is held. Some untrue sentences can still pass | [tests/test_claim_gate.py](tests/test_claim_gate.py); measured in [evals/results/claim_gate.json](evals/results/claim_gate.json); limits in gap 4 |
 | Memory of our own work and of the owner's decisions is written, has sources and lasts over a restart | [tests/test_memory_scopes.py](tests/test_memory_scopes.py); [evals/results/memory-v9/](evals/results/memory-v9/week-4.json) (fake model) |
 | What the agent does alone, and what waits | [AUTONOMY.md](AUTONOMY.md), with trace IDs |
 | Claims about the products | [OFFER.md](OFFER.md); each names a file in the Week 2 repo |
