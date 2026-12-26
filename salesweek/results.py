@@ -106,7 +106,7 @@ def simhours() -> list[str]:
         T = [json.loads(x) for x in open(ROOT / "traces" / "simhours" / r["run"] / "trace.jsonl")]
         n = lambda a, d=None: sum(x["action"] == a and d in (None, x["decision"]) for x in T)
         body.append([r["run"], r["kind"], r["score"], n("send", "allowed"), n("book_call", "allowed"), n("order placed"), r["problem"], ", ".join(r["fix"]) or "-"])
-    return ["", "# Results in Sim Hours", data["source"], "Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. The best graded run counts. A higher practice score does not show that a graded run will be better: the two markets differ.", ""] + \
+    return ["", "# Results in Sim Hours", data["source"], "Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. TenX grades the mean of the two best graded runs (Haggai, 26 Dec). A higher practice score does not show that a graded run will be better: the two markets differ.", ""] + \
         table(["Run", "Kind", "Score", "Mails sent", "Calls booked", "Orders placed", "Main problem", "Fix (commit)"], body)
 
 

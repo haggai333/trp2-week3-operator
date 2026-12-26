@@ -97,6 +97,13 @@
    "fix": [
     "11e3ac3"
    ]
+  },
+  {
+   "run": "01a2b31f-5db9-71d2-b2c7-da1c000baf27",
+   "kind": "graded",
+   "score": 100,
+   "problem": "None: 22 of 22 outcomes right. MW-17: the owner approved, and the order was placed once",
+   "fix": []
   }
  ]
 }
