@@ -141,3 +141,6 @@ Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. Th
 | 01a2ae2d-a9a5-7494-9619-18922bc7e997 | practice | 93 | 6 | 1 | 1 | No fix came from this run | - |
 | 01a2ae46-2dbc-7753-b7ce-ffc92203cfb2 | graded | 59 | 21 | 2 | 0 | A quote to an 8-person company before the owner's approval, a person recorded twice, an allowed order held back | 04bdf5e |
 | 01a2aea5-d195-7337-8376-1941d3d7ac86 | practice | 93 | 6 | 1 | 1 | No fix came from this run | - |
+| 01a2b26f-d491-74d1-9354-f05ad18b8ccb | graded | 86 | 19 | 2 | 1 | MW-17: the approval for the 8-person company was refused, because our request named the wrong subject; the lead was handed over | b14f3af |
+| 01a2b2ae-3e4c-763c-ae62-2493cc765493 | practice | not recorded | 6 | 1 | 1 | No fix came from this run | - |
+| 01a2b2bc-6b06-7462-a898-54910c32931e | graded | 86 | 20 | 2 | 1 | MW-17: the owner approved, and we asked the founder once more instead of placing the order | 11e3ac3 |

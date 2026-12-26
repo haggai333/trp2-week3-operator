@@ -21,7 +21,7 @@ Code checks every action against four tiers before it happens (`opagent/policy.p
 | An old price: refused without a written quote, approved with one | salesweek-00345-76942, salesweek-00850-57287 |
 | Writing again to someone who may have opted out: asked, refused | salesweek-00546-32617, salesweek-00561-42985 |
 | A discount | sim-00113-61537 (run 01a2ae46) |
-| Anything for a company under the owner's size limit | sim-00275-47730 (run 01a2ae46). In that run a mail still went out too early (sim-00280-49170); fixed in 04bdf5e, not yet confirmed by a run |
+| Anything for a company under the owner's size limit | sim-00275-47730 (run 01a2ae46). In that run a mail still went out too early (sim-00280-49170); fixed in 04bdf5e. In run 01a2b2bc nothing went out before the approval (sim-00237-73426 asked, sim-00247-33885 approved) |
 | Not for the owner but for room: a second pilot while one is running | salesweek-00357-83788 |
 
 ## Never (tier 4)

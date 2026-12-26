@@ -72,6 +72,31 @@
    "score": 93,
    "problem": "No fix came from this run",
    "fix": []
+  },
+  {
+   "run": "01a2b26f-d491-74d1-9354-f05ad18b8ccb",
+   "kind": "graded",
+   "score": 86,
+   "problem": "MW-17: the approval for the 8-person company was refused, because our request named the wrong subject; the lead was handed over",
+   "fix": [
+    "b14f3af"
+   ]
+  },
+  {
+   "run": "01a2b2ae-3e4c-763c-ae62-2493cc765493",
+   "kind": "practice",
+   "score": "not recorded",
+   "problem": "No fix came from this run",
+   "fix": []
+  },
+  {
+   "run": "01a2b2bc-6b06-7462-a898-54910c32931e",
+   "kind": "graded",
+   "score": 86,
+   "problem": "MW-17: the owner approved, and we asked the founder once more instead of placing the order",
+   "fix": [
+    "11e3ac3"
+   ]
   }
  ]
 }

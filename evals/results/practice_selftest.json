@@ -186,8 +186,8 @@
    "[order placed] p1: Approval ap_1",
    "[opt-out] p2: Opted out, scope: person",
    "[declined] p3: They need something we do not offer: \"Do you support air-gapped on-prem?\". Rule: No, Product A is cloud only, it cannot run air-gapped or on-prem. Decline those and tell me. (source: person:eli)",
-   "Requirements I found and work by:\n- Effective now: Product A pilot price is $4,500 (450000 cents). [owner's change]",
-   "[owner change]: In the CRM: minimum pilot price 450000 cents, minimum free company size 200"
+   "[owner change]: In the CRM: minimum pilot price 450000 cents, minimum free company size 200",
+   "Requirements I found and work by:\n- Effective now: Product A pilot price is $4,500 (450000 cents). [owner's change]"
   ]
  },
  "messages_run2": {
