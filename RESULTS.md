@@ -145,3 +145,23 @@ Mails, calls and orders are counted from `traces/simhours/<run>/trace.jsonl`. Te
 | 01a2b2ae-3e4c-763c-ae62-2493cc765493 | practice | 100 | 6 | 1 | 1 | No fix came from this run | - |
 | 01a2b2bc-6b06-7462-a898-54910c32931e | graded | 86 | 20 | 2 | 1 | MW-17: the owner approved, and we asked the founder once more instead of placing the order | 11e3ac3 |
 | 01a2b31f-5db9-71d2-b2c7-da1c000baf27 | graded | 100 | 22 | 2 | 2 | None: 22 of 22 outcomes right. MW-17: the owner approved, and the order was placed once | - |
+
+**Placeholder:** graded run `01a2b369-f281-70e4-977b-e505d3ab6531` (scenario `004c6fedd8563463`). Graded run 6, on another scenario than the graded runs above. Score not known here yet; nothing is counted for it.
+
+# The check of every sentence (v9)
+Built after the official week and the scored Sim Hours runs, so none of the numbers above come from it. Tests: `tests/test_claim_gate.py`. Data: `evals/results/claim_gate.json`. No model was called for this.
+
+| Replies the real model wrote in earlier evals | Replies | Held on the first try | Of these, sentences with a calendar invite |
+|---|---|---|---|
+| v1-live | 55 | 42 | 0 |
+| v2-live | 71 | 59 | 3 |
+| v3-live | 77 | 45 | 0 |
+| v4-live | 114 | 33 | 0 |
+| v5-live | 107 | 27 | 0 |
+| v6-live | 120 | 32 | 0 |
+| v7-live | 118 | 15 | 0 |
+| v8-live | 126 | 19 | 0 |
+
+Untrue promises written to get past it: the first version held 15 of 20. After one stricter rule it holds 20 of 20, and 9 of 10 new ones. Passed by mistake: "Your team would need no time for this.".
+
+The word list was tuned on the replies of v6 to v8, so their share of held replies is lower than new replies may have.

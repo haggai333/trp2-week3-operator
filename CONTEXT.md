@@ -22,7 +22,10 @@ Price amounts are not in the offer. The model writes `{price:pilot}`, and code p
 | Scope | Status |
 |---|---|
 | Prospect | Used. Each fact has its source, trust label, time and the entry that replaced it. A quote that is not in the source is dropped (`salesweek-00390-16625`) |
-| System work, business | **Built, but nothing writes to them.** They were empty in all four weekly snapshots in `memory/`. Work state is kept in the tables for jobs, approvals and orders instead |
+| System work | Since v9. Last checkpoint (job, actions done), outbox counts, each start with the work it found, kill switch. Copied by code from the tables, with the table or job as source. No agent sees it |
+| Business | Since v9. The owner's rules, prices with version, approvals without the person. Copied by code from the registry and the approvals. The lead agent sees rules, prices and the count of approvals |
+
+A changed entry gets a new row, and the old one points to it. Both scopes last over a restart ([tests/test_memory_scopes.py](tests/test_memory_scopes.py)). **They were empty in the official week** (`memory/`), which ran before v9; `evals/results/memory-v9/` has the snapshots of a week with the fake model. The sizes below are also from before v9, so the lead's context is now larger than shown.
 
 A forget request deletes the person's facts and messages and keeps a mark without message content (`salesweek-00502-12010`).
 

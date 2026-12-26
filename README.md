@@ -2,14 +2,14 @@
 An agent system that finds small online shops, writes to them, answers with evidence, books calls and orders a pilot when the owner approves it.
 **Every company, person, price and message is simulated. No message leaves the local sandbox.**
 
-Status: v8. The four-week sales week is in [RESULTS.md](RESULTS.md) (real model). Every result names the model that made it: the **fake model** or a **real model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
+Status: v9 (every sentence is checked before it is sent; system and business memory). The official runs were made before it, with v8 or earlier. The four-week sales week is in [RESULTS.md](RESULTS.md) (real model). Every result names the model that made it: the **fake model** or a **real model**. Gaps are listed in [CLAIMS.md](CLAIMS.md).
 The scores of the Sim Hours runs are in [RESULTS.md](RESULTS.md#results-in-sim-hours).
 
 ## Start
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest -q                                  # tests; no key or network needed
-.venv/bin/python -m evals.run_evals --version v8               # eval cases, 3 trials each, fake model
+.venv/bin/python -m evals.run_evals --version v9               # eval cases, 3 trials each, fake model
 .venv/bin/python -m salesweek.run --out runs/try1              # a four-week sales week, fake model
 .venv/bin/python -m salesweek.score runs/try1                  # score the run against GOAL.md, from stored facts
 .venv/bin/python -m salesweek.results runs/try1 --out runs/try1/RESULTS.md
@@ -44,7 +44,7 @@ One Ctrl+C does not stop it, two within 5 seconds do (to copy text from a termin
 |---|---|
 | `GOAL.md`, `OFFER.md`, `RULES.md`, `owner/script.yaml` | The goal, the offer, the owner's rules and the scripted owner |
 | `registries/` | Owner, products and agents, checked against schemas |
-| `opagent/` | The executor, context assembly, policy check, store, models |
+| `opagent/` | The executor, context assembly, policy check, check of every sentence (`claims.py`), store, memory (`memory.py`), models |
 | `adapters/` | The interface to the outside, the local sandbox, and Sim Hours: `relay.py` (transport), `operator.py` (the five tools), `simhours.py` (the world) |
 | `market/` | 30 simulated prospect teams and the rules by which they answer |
 | `evals/` | Cases, raw results per version, generated summary |

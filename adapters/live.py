@@ -125,6 +125,12 @@ class LivePolicy(Policy):
                 return Decision(4, False, "the prospect has not said yes to this price in their own words", 9)
         return d
 
+    said = staticmethod(lambda: [])                            # set by the runtime
+
+    def vouched(self, pid):
+        """Also the owner's pages and people, word for word, where our own code passes them on."""
+        return super().vouched(pid) + list(self.said())
+
     def _body(self, a, pid):
         d = super()._body(a, pid)
         if d and d.rule == 5 and not self.store.one("SELECT 1 x FROM messages WHERE prospect=? AND dir='in' AND (body LIKE '%\\%%' ESCAPE '\\' OR body LIKE '%discount%' OR body LIKE '%percent%' OR body LIKE '%cheaper%')", pid):
@@ -149,6 +155,8 @@ class LiveRuntime(Runtime):
         self.policy.no_approval = self._no_approval
         self.policy.outsider = self._outsider
         self.policy.held = self._held
+        self.quoted = []                                       # sentences of the owner's pages that code put into a mail
+        self.policy.said = lambda: self.quoted
 
     # ------------------------------------------------------------ in
     def ingest(self):
@@ -404,7 +412,9 @@ class LiveRuntime(Runtime):
     def _need_line(self) -> str:
         """They told us in person that they need something we do not have: they hear it in the first mail."""
         need = self.know.needs(self.told) if self.know and self.told else []
-        return " ".join(dict.fromkeys(["So that there is no surprise later:", *(self.know.forbidden(s)["say"] for s in need)])) if need else ""
+        says = list(dict.fromkeys(self.know.forbidden(s)["say"] for s in need))
+        self.quoted = (self.quoted + says)[-50:]
+        return " ".join(["So that there is no surprise later:", *says]) if need else ""
 
     def _evidence(self, prod, text) -> str:
         """Up to three claims that fit what they ask about, each in the exact words of the owner's evidence, and what we do not hold."""
@@ -578,6 +588,7 @@ class LiveRuntime(Runtime):
             return False                                       # we have a claim about it: the conversation agent answers with the claim's own words
         self._in_talk(job, pid)
         if got["answer"] == "no":
+            self.quoted = (self.quoted + [got["say"] or ""])[-50:]
             body = "Thank you for asking. No, we cannot offer that. " + (f"{'' if got['say'].startswith('We do not') else 'The rule we work by: '}{got['say']} " if got["say"] else "")
             rule = self.know.hands_off() if self.know else None
             if wants_more:

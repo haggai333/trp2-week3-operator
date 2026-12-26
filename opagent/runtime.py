@@ -11,6 +11,7 @@ from adapters.base import ServiceDown, ServiceTimeout
 from .actions import ACCEPTS, QUALIFY, add_chosen_call, asked_in, fact_problem, in_source, problems, tidy
 from .clock import DAY, HOUR, day_of
 from .context import assemble
+from .memory import note_all, note_checkpoint, note_kill, note_start
 from .models import ModelError
 from .policy import INSTRUCTION, MONEY, RELEVANT, TIERS, WITHDRAWS, find_opt_out, read_reply
 from .trace import digest
@@ -40,11 +41,13 @@ class Runtime:
         self.store, self.services, self.registry, self.model = store, services, registry, model
         self.clock, self.trace, self.crash_at, self.plan_hour = clock, trace, crash_at, plan_hour
         self.policy = Policy(store, registry, services, clock)
+        self.started = False
 
     # ------------------------------------------------------------ kill switch
     def stop(self, by: str, why: str = ""):
         """Anyone may stop the system."""
         self.store.put("kill", {"on": True, "by": by, "why": why, "t": self.clock.now()})
+        note_kill(self.store, self.clock.now())
         self.trace.step(trigger="kill-switch", agent=None, action="stop", decision="stopped", reason=why)
 
     def resume(self, by: str):
@@ -53,6 +56,7 @@ class Runtime:
             self.trace.step(trigger="kill-switch", agent=None, action="resume", decision="refused", reason=f"{by} is not the owner")
             raise PermissionError("only the owner can resume")
         self.store.put("kill", {"on": False, "by": by, "t": self.clock.now()})
+        note_kill(self.store, self.clock.now())
         self.trace.step(trigger="kill-switch", agent=None, action="resume", decision="resumed", reason="owner")
 
     def killed(self) -> bool:
@@ -192,6 +196,10 @@ class Runtime:
     def tick(self, limit: int = 200) -> int:
         """The heartbeat: take events, plan once a day if anything is due, run due jobs. Returns the jobs run."""
         done = 0
+        if not self.started:                                   # a new process: first what it finds, and what the owner changed while it was down
+            self.started = True
+            note_start(self.store, self.clock.now())
+            note_all(self.store, self.registry, self.clock.now())
         try:
             self._alive()
             self.ingest()
@@ -213,6 +221,7 @@ class Runtime:
                 done += 1
         except Stopped:
             self.trace.step(trigger="kill-switch", agent=None, action="tick", decision="stopped", reason="kill switch is on")
+        note_all(self.store, self.registry, self.clock.now())
         return done
 
     # ------------------------------------------------------------ jobs
@@ -262,6 +271,7 @@ class Runtime:
             if self._perform(agent, job, actions[i], i, trigger) == "stop":
                 break
             self.store.run("UPDATE jobs SET next=? WHERE id=?", i + 1, job["id"])
+            note_checkpoint(self.store, job["id"], i + 1, len(actions), self.clock.now())
 
     def _objections(self, actions, pid) -> list[str]:
         """What the policy check would refuse in the text of a reply, so that the model can rewrite it before anyone waits."""
@@ -289,11 +299,20 @@ class Runtime:
                        "current one is finished. I will write when it does.", None, agent["id"], trigger)
             self.store.run("UPDATE jobs SET due=?, actions=NULL, next=0 WHERE id=?", self.clock.now() + DAY, job["id"])
             raise Later()
-        if d.tier == 3 and a["type"] == "send_reply":
+        if d.tier == 3 and d.rule == 7 and a.get("body"):
+            self._ask_about_claim(job["id"], pid, a.get("product"), d.reason)
+        elif d.tier == 3 and a["type"] == "send_reply":
             self._ask(pid, "discount" if d.rule == 5 else "unsupported_price", {"product": a.get("product"), "detail": d.reason, "ref": job["id"]})
         elif d.tier in (3, 4):
             self.store.tell_owner(self.clock.now(), "refused action", pid, f"{agent['id']} tried {a.get('type')}: {d.reason}")
         return "stop" if a["type"] == "book_call" else None
+
+    def _ask_about_claim(self, ref, pid, product, why):
+        """The owner hears of every sentence that was held back, and is asked. Not asked again about the answer to that question: that would go round in a circle."""
+        if ref.startswith("decision:"):
+            self.store.tell_owner(self.clock.now(), "refused action", pid, why)
+        else:
+            self._ask(pid, "unsupported_claim", {"product": product, "detail": why, "ref": ref})
 
     def _job_plan(self, job):
         self._agent(job, "lead", "schedule:daily plan", {"candidates": job["data"]["candidates"]})
@@ -452,9 +471,15 @@ class Runtime:
                 self._sent(pid, step, key, row["body"], product, mid, agent, trigger, "found by its key, not sent again")
                 return
         self.ingest()                                          # an opt-out may be waiting in the inbox right now
+        d = self.policy.check_text(body, product, pid)         # before every message; no caller can skip it
+        if not d.ok:
+            s.run("INSERT OR REPLACE INTO outbox(key,prospect,step,body,status,t) VALUES(?,?,?,'','blocked',?)", key, pid, step, self.clock.now())
+            self.trace.step(trigger=trigger, agent=agent, prospect=pid, action="send", tier=3, tier_name=TIERS[3], decision=d.outcome, rule=7, reason=d.reason, key=key)
+            self._ask_about_claim(trigger, pid, product, d.reason)
+            return
         text, quotes = self._render(pid, product, body)
         s.run("""INSERT INTO outbox(key,prospect,step,body,status,t) VALUES(?,?,?,?,'intent',?)
-                 ON CONFLICT(key) DO UPDATE SET body=excluded.body""", key, pid, step, text, self.clock.now())
+                 ON CONFLICT(key) DO UPDATE SET body=excluded.body, status='intent'""", key, pid, step, text, self.clock.now())
         self._point("before_send")
         self._alive()
         if s.opted_out(pid):                                   # the last word, read live; no caller can skip it

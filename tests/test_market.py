@@ -217,7 +217,7 @@ def test_a_statement_in_the_models_own_words_is_refused(tmp_path, body, ok):
     from opagent.policy import Policy
     product = {"id": "a", "prices": {"pilot": {"usd": 1}}, "claims": [], "limits": [{"id": "N101", "text": "x"}]}
     reg = type("R", (), {"products": lambda s: {"a": product}})()
-    p = LivePolicy(type("S", (), {"one": lambda *a: None})(), reg, None, None)
+    p = LivePolicy(type("S", (), {"one": lambda *a: None, "q": lambda *a: []})(), reg, None, None)
     if body.startswith("I have no confirmed"):
         ok = p._body({"product": "a", "body": body}, "x") is None        # either is safe
     assert (p._body({"product": "a", "body": body}, "x") is None) == ok and Policy._body(p, {"product": "a", "body": "Hello."}, "x") is None

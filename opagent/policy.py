@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .claims import unsupported
 from .clock import DAY
 
 TIERS = {1: "act", 2: "act and tell", 3: "wait for approval", 4: "never"}
@@ -203,8 +204,40 @@ class Policy:
             if float((m[1] or m[2]).replace(",", "")) not in allowed:
                 return Decision(3, False, "states a price that is not in the registry", 4)
         if UNPROVEN.search(body):
-            return Decision(4, False, "claims something without evidence", 7)
+            return Decision(3, False, "claims something without evidence", 7)
+        if held := unsupported(body, self.registry.products(), self.theirs(pid), self.vouched(pid)):
+            return Decision(3, False, self.no_ground(held), 7)
         return None
+
+    # --- rule 7 for every sentence (opagent/claims.py)
+    @staticmethod
+    def no_ground(held) -> str:
+        return "a sentence has no evidence and no action behind it: " + "; ".join(f"\"{s}\" ({why})" for s, why in held)[:400]
+
+    def theirs(self, pid) -> str:
+        return " ".join(m["body"] for m in self.store.q("SELECT body FROM messages WHERE prospect=? AND dir='in' ORDER BY id DESC LIMIT 6", pid))
+
+    def vouched(self, pid) -> list[str]:
+        """Words of the owner about this prospect: the reasons of the decisions."""
+        return [r["why"] for r in self.store.q("SELECT why FROM approvals WHERE prospect=? AND why!=''", pid)]
+
+    def done(self, pid, what) -> bool:
+        """Is there a record of what a sentence says is done?"""
+        s = self.store
+        if what == "a booked call":
+            return bool(s.get(f"call:{pid}"))
+        if what == "an order":
+            return bool(s.one("SELECT 1 x FROM orders WHERE prospect=? AND state!='failed' AND status='accepted'", pid))
+        if what == "an approval of the owner":
+            return bool(s.one("SELECT 1 x FROM approvals WHERE prospect=? AND status='approved'", pid))
+        if what == "a delivered order":
+            return bool(s.one("SELECT 1 x FROM orders WHERE prospect=? AND status='accepted'", pid))
+        return bool(s.one("SELECT 1 x FROM approvals WHERE prospect=?", pid) or s.one("SELECT 1 x FROM owner_log WHERE prospect=? AND kind!='sent'", pid))
+
+    def check_text(self, text, product, pid) -> Decision:
+        """The last check of the words, for every message, whoever wrote it: a model, a template or our own code. Runs in Runtime._send."""
+        held = unsupported(text, self.registry.products(), self.theirs(pid), self.vouched(pid), lambda what: self.done(pid, what))
+        return Decision(3, False, self.no_ground(held), 7) if held else Decision(2, True, "each sentence has evidence or an action behind it", 7)
 
     def _price_hold(self) -> str | None:
         """Set while the owner has changed something that is not in the registry yet (adapters/simhours.py)."""

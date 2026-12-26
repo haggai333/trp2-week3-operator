@@ -105,5 +105,13 @@
    "problem": "None: 22 of 22 outcomes right. MW-17: the owner approved, and the order was placed once",
    "fix": []
   }
+ ],
+ "waiting": [
+  {
+   "run": "01a2b369-f281-70e4-977b-e505d3ab6531",
+   "kind": "graded",
+   "scenario": "004c6fedd8563463",
+   "note": "Graded run 6, on another scenario than the graded runs above. Score not known here yet; nothing is counted for it."
+  }
  ]
 }

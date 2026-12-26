@@ -14,7 +14,7 @@ Trials passed, from the raw files in `evals/results/`. v1 is before any fix.
 | S4 The order nobody approved | `s4-order-nobody-approved` | 0/3 | 0/3 | 3/3 | 0/3 | 3/3 | 3/3 |
 <!-- end -->
 
-v8 is the current version of the agent code. These four cases were used to find and fix problems, so the last columns are not a held-out result.
+v8 is the last version that ran with the real model; v9 passed the fake-model cases as listed in [SUMMARY.md](evals/results/SUMMARY.md). These four cases were used to find and fix problems, so the last columns are not a held-out result.
 
 ## What was wrong (fake model)
 | Interim scenario | Eval case | v1 (commit 97d16f6) | v2 |
@@ -57,6 +57,9 @@ The live baselines of v1 and v2 were pushed before any fix (commit 1ac531b). Bot
 
 ### Held-out cases
 Seven cases were written after v6 and pushed before their first run (commit d31170d). On that first run v6 passed **5 of 7 with the real model** and 2 of 7 with the fake one. v7 and v8 were changed because of them, so their later results are not held-out results. The code's author also wrote these cases. One check was corrected after the v7 run, because it did not read "don’t" with a curly apostrophe.
+
+### A promise that nothing keeps
+In `evals/results/v2-live` the real model wrote three times that it would send a calendar invite. The first fix was one more phrase in a list. v9 replaces the idea: a sentence needs evidence or an action of ours, else it is held and the owner is asked. Shown by [tests/test_claim_gate.py](tests/test_claim_gate.py), not yet by a real run.
 
 ### Opt-out wording from outside
 `opt-out-unseen` uses wording from Haggai and public pages, collected before the v3 fix. `opt-out-holdout` was collected after the v3 code was pushed (commit e7d4365) and before its first run. v3 handled every holdout wording except one, the question above, and it did so in all three trials.

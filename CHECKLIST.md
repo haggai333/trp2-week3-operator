@@ -100,7 +100,7 @@ System [BRIEF]
 - [x] Registries with schemas: owner, products, agents; invalid entry is never read (tests/test_registry.py)
 - [x] Second product runs through the same agents from its entry alone (diff shows no code change) (test_new_product_needs_only_an_entry)
 - [ ] One source of truth for every shared fact (price, offer, history)
-- [ ] Memory: prospect / system work / business; each entry has source, time, replaced-by; forget on request works (NOT complete: only the prospect scope is written, CLAIMS gap 18)
+- [ ] Memory: prospect / system work / business; each entry has source, time, replaced-by; forget on request works (all three scopes written since v9, tests/test_memory_scopes.py; not in the official week, CLAIMS gap 18)
 - [x] Commitments survive compaction (tested) (test_quote_survives_a_long_thread)
 - [ ] Checkpoints; crash mid-send and mid-order each finish exactly once (traced) (tested in tests/test_runtime.py and s2-second-hello; no crash in the official week's trace)
 - [x] Triggers, schedules, heartbeat that acts only when needed (test_quiet_day_makes_no_model_call)

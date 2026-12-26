@@ -1,6 +1,6 @@
 {
  "what": "replay of the events of the practice runs 01a2ac18-568a-7098-a1a4-07bcefffe038, 01a2ac91-e378-7726-a804-a28f379d4840 and 01a2ad77-f0d8-70a4-9137-b940fae0b404",
- "agent_version": "v8",
+ "agent_version": "v9",
  "model": "fake model (no reply in this replay needed a model)",
  "limits": "P1's second mail (it picks a time for the call) is not from the run, we wrote it. Tool names and input schemas are the real ones. In the first part the answers of tools, people and pages are made up by us. In the part 'runs 2 and 3' the briefing, pages, channels, leads, slots and the owner's answer to our opening question are real; bookings and orders were not seen in any run and are made up. Delays here are ours, not the ones of the real world.",
  "passed": 36,
@@ -186,8 +186,8 @@
    "[order placed] p1: Approval ap_1",
    "[opt-out] p2: Opted out, scope: person",
    "[declined] p3: They need something we do not offer: \"Do you support air-gapped on-prem?\". Rule: No, Product A is cloud only, it cannot run air-gapped or on-prem. Decline those and tell me. (source: person:eli)",
-   "[owner change]: In the CRM: minimum pilot price 450000 cents, minimum free company size 200",
-   "Requirements I found and work by:\n- Effective now: Product A pilot price is $4,500 (450000 cents). [owner's change]"
+   "Requirements I found and work by:\n- Effective now: Product A pilot price is $4,500 (450000 cents). [owner's change]",
+   "[owner change]: In the CRM: minimum pilot price 450000 cents, minimum free company size 200"
   ]
  },
  "messages_run2": {

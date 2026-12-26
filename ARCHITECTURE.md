@@ -36,6 +36,7 @@ We kept them separate. The saving in tokens is clear; the gain in quality is **w
 |---|---|---|
 | Context assembly | `opagent/context.py` | Each agent gets only the sources in its entry, inside a size budget |
 | Policy check, four tiers | `opagent/policy.py` | A rule must hold on every message; a model can forget it |
+| Check of every sentence | `opagent/claims.py` | A model can promise what nobody does. Each sentence needs evidence or an action of ours, else the owner is asked (v9, after the official runs) |
 | Outbox and checkpoints | `opagent/store.py`, `opagent/runtime.py` | A stable key for each send and order, so a crash or a repeated event has one effect |
 | Scheduler | `opagent/runtime.py` | A quiet day makes no model call |
 

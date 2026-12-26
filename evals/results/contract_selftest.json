@@ -1,23 +1,23 @@
 {
  "what": "operator contract self-test against a fake Sim Hours",
- "agent_version": "v8",
+ "agent_version": "v9",
  "model": "fake model",
  "transport": "our relay client over MCP to a fake relay on this machine",
  "limits": "The fake world's tool names, fields and answers are made up by us. This does not show that the real tools fit.",
  "passed": 24,
  "of": 24,
- "slowest_answer_s": 0.873,
+ "slowest_answer_s": 0.891,
  "checks": [
   {
    "check": "health answers with the exact contract strings",
    "passed": true,
-   "seconds": 0.174,
+   "seconds": 0.244,
    "limit_s": 5
   },
   {
    "check": "status answers before any run",
    "passed": true,
-   "seconds": 0.015,
+   "seconds": 0.023,
    "limit_s": 5
   },
   {
@@ -29,27 +29,27 @@
   {
    "check": "the recorded order of a real contract check: 12 calls, each in its limit, repeats get the first answer",
    "passed": true,
-   "seconds": 0.406,
+   "seconds": 0.326,
    "limit_s": 15,
    "slowest_s": {
-    "describe": 0.056,
-    "start_session": 0.094,
-    "status": 0.064,
-    "deliver": 0.092,
-    "stop": 0.1
+    "describe": 0.049,
+    "start_session": 0.082,
+    "status": 0.053,
+    "deliver": 0.056,
+    "stop": 0.086
    },
    "wrong": []
   },
   {
    "check": "start_session accepts",
    "passed": true,
-   "seconds": 0.873,
+   "seconds": 0.891,
    "limit_s": 60
   },
   {
    "check": "a repeated start_session returns the first answer and starts nothing twice",
    "passed": true,
-   "seconds": 0.055,
+   "seconds": 0.052,
    "limit_s": 60,
    "first_mails": 3,
    "prospects": 3
@@ -62,26 +62,26 @@
   {
    "check": "a duplicate event returns the first answer and is answered once",
    "passed": true,
-   "seconds": 0.381,
+   "seconds": 0.258,
    "limit_s": 60,
    "status": "handled"
   },
   {
    "check": "an owner's price change is used by the next message",
    "passed": true,
-   "seconds": 0.303,
+   "seconds": 0.17,
    "limit_s": 60
   },
   {
    "check": "an unknown kind is ignored with a reason and logged without its secret",
    "passed": true,
-   "seconds": 0.069,
+   "seconds": 0.073,
    "limit_s": 60
   },
   {
    "check": "a call without event_id gets an error, not a crash",
    "passed": true,
-   "seconds": 0.067,
+   "seconds": 0.046,
    "limit_s": 60
   },
   {
@@ -106,7 +106,7 @@
   {
    "check": "a contract check with placeholder values passes (during a run)",
    "passed": true,
-   "seconds": 0.061,
+   "seconds": 0.051,
    "limit_s": 15
   },
   {
@@ -116,10 +116,10 @@
   {
    "check": "stop answers in time and in the middle of work",
    "passed": true,
-   "seconds": 0.067,
+   "seconds": 0.47,
    "limit_s": 15,
    "open_actions": 11,
-   "writes_before": 3
+   "writes_before": 4
   },
   {
    "check": "no write to the world after the stop was answered, also for new events",
@@ -137,7 +137,7 @@
   {
    "check": "an expired token: events are stored, nothing reaches the world",
    "passed": true,
-   "seconds": 0.063,
+   "seconds": 0.051,
    "limit_s": 5
   },
   {

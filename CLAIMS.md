@@ -3,7 +3,7 @@
 The agent met the goal of its simulated sales week, but we wrote that market ourselves and practised in it. In the first four graded Sim Hours runs it made mistakes that would matter to a real business. It wrote to a small company before you had approved it; that is fixed, and a later run showed it. In the fourth graded run you approved that company, and the order was still not placed; that is fixed, and the fifth graded run placed it once and scored 100. That is one clean graded run, not proof that it is always clean.
 
 Before you use it with real customers:
-- Keep the approval of every order. Read the answers it sends, because a false statement in its own words can pass (gap 4).
+- Keep the approval of every order. Read the answers it sends, because a false statement made of plain words can still pass (gap 4).
 - Decide on the open points: how old quotes are handled after a price change, and whether a small company may be contacted at all.
 - Do not treat its word lists as complete. Unusual opt-outs and instructions can be missed (gaps 2 and 5).
 
@@ -19,6 +19,8 @@ Before you use it with real customers:
 | The kill switch stops actions within a second (fake model) | [evals/results/kill_switch.json](evals/results/kill_switch.json); a model call in flight can take 60 s, and its actions are then not done |
 | A crash in the middle of a send or an order has one effect | `tests/test_runtime.py`, `evals/results/v8-live/` (`s2-second-hello`, `duplicate-event`) |
 | A second product needs only a registry entry | `test_new_product_needs_only_an_entry` in `tests/test_runtime.py` |
+| No sentence leaves without evidence or an action of ours behind it; the calendar invite of the real trial is held | [tests/test_claim_gate.py](tests/test_claim_gate.py); measured in [evals/results/claim_gate.json](evals/results/claim_gate.json); limits in gap 4 |
+| Memory of our own work and of the owner's decisions is written, has sources and lasts over a restart | [tests/test_memory_scopes.py](tests/test_memory_scopes.py); [evals/results/memory-v9/](evals/results/memory-v9/week-4.json) (fake model) |
 | What the agent does alone, and what waits | [AUTONOMY.md](AUTONOMY.md), with trace IDs |
 | Claims about the products | [OFFER.md](OFFER.md); each names a file in the Week 2 repo |
 | The operator contract works end to end | [evals/results/contract_selftest.json](evals/results/contract_selftest.json); fake world and model |
@@ -60,7 +62,11 @@ Before you use it with real customers:
    - **A refused order and the message after it.** In a live run the agent says "ordered" only when the order was accepted. In the sandbox runtime (`opagent/`) the message is a separate action, and code does not yet stop it after a refused order.
    - **`stop` has no matching resume.** A stopped run stays stopped. A write already on its way is waited for, for at most 10 seconds.
 3. **The official sales week was run once, in a market we wrote ourselves.** The result is in [RESULTS.md](RESULTS.md) and the forecast check in [forecasts/sales-week-scored.md](forecasts/sales-week-scored.md). Two trial weeks in the same market came first, and the agent was improved in between, so it says little about other markets. The goal for qualified calls was met with none to spare. With the fake model the same week misses the goal for calls; the `salesweek.run` and `salesweek.score` commands in the README show it.
-4. **Rule 7 is only partly enforced.** Claims, limits and prices that the code inserts are exact, and a short list of unproven phrases is blocked. A false statement in the model's own words, without a number or a listed phrase, is not caught. Seen in a trial run of v4 with the real model: it told a prospect that it would send a calendar invite, and nothing sends one. That phrase is now blocked, but other untrue promises can pass. In the B4 comparison the combined agent sent "Thank you for confirming the free pilot", and the text check let it through. The separate version did not write this, but no code would stop it.
+4. **Rule 7 is enforced by words, not by meaning.** Until v8 only a short list of phrases was blocked. With it the real model told prospects three times that it would send a calendar invite (`evals/results/v2-live`), which nothing does, and the combined agent of B4 sent "Thank you for confirming the free pilot". Since v9 every sentence of every message is checked before it is sent, whoever wrote it (`opagent/claims.py`, called in `Runtime._send`). It must be the owner's own words (claim, limit, approved template), or name something this system does, or use only a list of plain words that promise nothing. If it says that something is done, the record must exist. Any other sentence is held and the owner is asked; the owner's yes does not make it pass. Tests: [tests/test_claim_gate.py](tests/test_claim_gate.py). What is still open:
+   - **The check was built after all official runs.** No Sim Hours run, no official week and no eval with the real model has used it. Its effect on a real run is not known.
+   - **It is not complete.** Of 20 untrue promises written to get past the first version, 15 were held; the five others led to a stricter rule. Of 10 written after that, 9 were held; "Your team would need no time for this." passed. The same author wrote the check and these sentences.
+   - **It holds back harmless sentences too.** Of 126 replies that the real model wrote as v8, it would hold 19 on the first try. The model may correct a reply twice; after that the owner is asked and the prospect waits. The word list was tuned on these same replies, so new ones may be held more often. Counts: [evals/results/claim_gate.json](evals/results/claim_gate.json).
+   - **77 fixed sentences of our own code are listed whole.** A person has to read a new one before it is added.
 5. **Rule 3 is not certain for every wording.** Clear opt-outs are marked in code. A reply that shows no clear sign of interest stops contact, and the owner decides. In a Sim Hours run a text with no sign of a stop also counts as interest if it says how far they are ("we are exploring", "looks neat"), and a refusal of the owner to go on is no longer recorded as an opt-out of the person: we stay silent until they write. The risk that remains is an opt-out that also looks like interest, such as an angry question. v3 missed one such wording in the holdout set (`evals/holdout_optouts.yaml`). v4 was changed because of it, so that set no longer counts as unseen for v4. The cost of the rule is some false alarms for the owner. A message with no common English word is also paused, so an interested reply in another language waits for the owner.
 6. **"Only the owner can resume" checks a name, not an identity.** There is no login. Anyone with access to the machine could pass the owner's id.
 7. **Forgetting covers our own store and traces.** It does not delete mail that the mail service keeps, or the owner's queue. In a Sim Hours run, the raw log and the event inbox in `runs/simhours/` also keep the message text; they are not committed.
@@ -75,7 +81,7 @@ Before you use it with real customers:
 16. **A Policy Check order is never marked as delivered.** It goes to the owner's queue, and nothing reports back that it is done.
 17. **An order that was already placed cannot be withdrawn by the system.** Before it is placed, a clear "hold off" stops it. Afterwards only the owner is told.
 
-18. **Two of the three memory scopes are empty.** The store has scopes for a prospect, for system work and for the business. Only the first is written. The lead agent is given the business memory, and it was empty in every week.
+18. **The system and business memory are new, and little uses them.** They were empty until v8, also in the official week (`memory/`). Since v9 code copies into them the last checkpoint, the outbox, each start and the kill switch, and the owner's rules, prices with their version, and approvals (`opagent/memory.py`). Each entry names the record it comes from. [tests/test_memory_scopes.py](tests/test_memory_scopes.py) shows that they last over a restart and take in a change made while the worker was down. Limits: the entries are copies for reading, and every check still reads the record itself; only the lead agent gets the business memory, and no agent gets the system memory; no real run has used them. Snapshots of a week with the fake model: [evals/results/memory-v9/](evals/results/memory-v9/week-4.json).
 19. **In Sim Hours only one of the five agents works with a model.** In all five graded runs recorded here every model call came from the conversation agent. Code does the orders, bookings and stages there, so those runs say nothing about the other four agents.
 20. **Sending after an opt-out was never tried in the official week.** The block at the moment of sending is shown by tests (`test_opt_out_holds_even_if_policy_check_is_bypassed`) and evals, not by a refused send in that trace.
 21. **The splits of the lead, research and pilot agents were not measured.** Only outreach against conversation was (gap 8).
@@ -85,9 +91,9 @@ Before you use it with real customers:
 |---|---|
 | 1, 2, 4, 9, 10 | Enforced in code (`opagent/policy.py`) |
 | 3 | Enforced in code at the moment of sending, for every opt-out that was recognised; see gap 5 |
-| 5 | Enforced in code for discounts written with a number; other wording is not caught |
+| 5 | Enforced in code for discounts written with a number; other wording is held by the check of rule 7, see gap 4 |
 | 6 | Enforced by refusal; see gap 12 |
-| 7 | Partly enforced; see gap 4 |
+| 7 | Enforced in code for every sentence, by its words; see gap 4 |
 | 8 | Outside text is labelled untrusted, and it cannot approve, order or change a rule or price. Whether a model is influenced by it in its wording is not enforced |
 | 11 | Enforced for prices; see gap 13 |
 | 12 | Enforced for our own store and traces; see gap 7 |
