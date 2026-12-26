@@ -486,7 +486,7 @@ class LiveRuntime(Runtime):
             self._send(pid, f"{job['id']}:1", "Thank you for your message. An order has to come from somebody at the company who decides on it, so I have not ordered anything. Please ask them to write to me.", None, "code", job["id"])
             self.store.tell_owner(self.clock.now(), "handed over", pid, f"An outside contractor asked for an order; nothing is ordered. They wrote: \"{text[:300]}\"")
             return True
-        rest = order and ((MONEY.search(text) and not self._standard_only(prod, text)) or (prod in self.registry.products() and self.policy.undecided_quote(pid, prod)))
+        rest = order and ((MONEY.search(text) and not self._standard_only(pid, prod, text)) or (prod in self.registry.products() and self.policy.undecided_quote(pid, prod)))
         if rest:
             order = False                                      # an amount is on the table: the usual way compares it with ours first
             if not slot:
@@ -518,19 +518,30 @@ class LiveRuntime(Runtime):
 
     def _orders_now(self, pid, prod, text) -> bool:
         """A plain written request to order this product, by its name, at its standard price: the one of the brief, or of the owner's people at the start.
-        A discount, a changed price, a price that only a page states, an amount in their mail or an unclear product: no."""
+        A discount, a changed price, a price that only a page states, an amount in their mail or an unclear product: no.
+        One exception: the owner approved this company in writing at exactly the price in force now. Then a changed price is no reason to ask again (MW-17 of run 01a2b2bc)."""
         entry, standard = self.registry.products().get(prod), self.services.kv(f"standard:{prod}")
-        if not entry or not standard or self._named(text) != [prod] or NOT_YET.search(text) or WITHDRAWS.search(text) or (MONEY.search(text) and not self._standard_only(prod, text)) or self.services.price_hold():
+        usd = self._approved_price(pid, prod) if entry else None
+        standard = {"usd": usd} if usd else standard
+        if not entry or not standard or self._named(text) != [prod] or NOT_YET.search(text) or WITHDRAWS.search(text) or (MONEY.search(text) and not self._only_amount(standard["usd"], text)) or self.services.price_hold():
             return False
         name = self._order_price(prod)
-        if entry["price_version"] != 1 or entry["prices"][name]["usd"] != standard["usd"] or self.policy.price(pid, prod, name) != standard["usd"] or self.policy.undecided_quote(pid, prod):
+        if (entry["price_version"] != 1 and not usd) or entry["prices"][name]["usd"] != standard["usd"] or self.policy.price(pid, prod, name) != standard["usd"] or self.policy.undecided_quote(pid, prod):
             return False
         return any(self._named(s) == [prod] and ORDERS_NOW.search(s) and not ONLY_MAYBE.search(s) and not s.rstrip().endswith("?") for s in sentences(text))
 
-    def _standard_only(self, prod, text) -> bool:
-        """Every amount in their mail is our standard price: they repeat it, they do not bargain."""
-        standard = self.services.kv(f"standard:{prod}")
-        return bool(standard) and {float((m[1] or m[2]).replace(",", "")) for m in MONEY.finditer(text)} == {standard["usd"]}
+    def _standard_only(self, pid, prod, text) -> bool:
+        """Every amount in their mail is our price: they repeat it, they do not bargain."""
+        usd = (self._approved_price(pid, prod) if prod in self.registry.products() else None) or (self.services.kv(f"standard:{prod}") or {}).get("usd")
+        return bool(usd) and self._only_amount(usd, text)
+
+    def _only_amount(self, usd, text) -> bool:
+        return {float((m[1] or m[2]).replace(",", "")) for m in MONEY.finditer(text)} == {usd}
+
+    def _approved_price(self, pid, prod) -> float | None:
+        """The price in force now, if the owner approved this small company for exactly this product at exactly this price."""
+        ap, now = self._small_approval(pid), self.registry.products()[prod]["prices"][self._order_price(prod)]["usd"]
+        return now if ap and ap["payload"].get("product") == prod and ap["payload"].get("usd") == now else None
 
     def _said_yes(self, pid, prod, text, ref) -> bool:
         """Their yes to a price that they had in writing before. It is stored with the mail that holds it."""
@@ -653,10 +664,10 @@ class LiveRuntime(Runtime):
     def _ask_for_direct(self, agent, job, prod, text):
         """After the confirmation is sent, so the price is in writing before the owner is asked."""
         pid, quote = job["subject"], self.policy.last_quote(job["subject"], prod, self._order_price(prod))
-        if not quote or quote["usd"] != self.services.kv(f"standard:{prod}")["usd"]:
+        if not quote or quote["usd"] != (self._approved_price(pid, prod) or self.services.kv(f"standard:{prod}")["usd"]):
             return                                             # the confirmation did not go out
         self.store.put(f"yes:{pid}:{prod}", {"ref": job["data"]["ref"], "usd": quote["usd"], "direct": True})
-        self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They ordered in writing at the standard price: \"{text[:300]}\""}, 2, job["id"])
+        self._perform(agent, job, {"type": "request_approval", "kind": "pilot_order", "product": prod, "detail": f"They ordered in writing, and this is the price in force: \"{text[:300]}\""}, 2, job["id"])
 
     def _terms(self, pid, prod, text):
         return (f"The price of the {self.registry.products()[prod]['name']} pilot is {{price:{self._order_price(prod)}}}, with a start in {self._week(text)}. Do you want me to order it at this price? "

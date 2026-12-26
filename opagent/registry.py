@@ -1,7 +1,7 @@
 """Registries: owner, products and agents. An entry that fails its schema is never returned to a caller."""
 from __future__ import annotations
 
-import copy, json, os
+import copy, functools, json, os, threading
 from pathlib import Path
 
 import yaml
@@ -9,6 +9,18 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = ROOT / "registries" / "schemas"
+
+
+WRITES = threading.RLock()
+
+
+def one_writer(fn):
+    """Reading, changing and writing an entry is one step: the brief and an owner's change can arrive in two threads."""
+    @functools.wraps(fn)
+    def inner(*a, **kw):
+        with WRITES:
+            return fn(*a, **kw)
+    return inner
 
 
 class Registry:
@@ -56,6 +68,7 @@ class Registry:
             raise ValueError(f"owner entry is invalid: {self.rejected['owner.yaml']}")
         return entry
 
+    @one_writer
     def change(self, prices: dict | None = None, rules: dict | None = None):
         """The owner's side: write new prices and rules. Everything is checked first, so a wrong change changes nothing.
         prices = {product: {price name: usd}}; the name None means the product's only price."""
@@ -89,6 +102,7 @@ class Registry:
             raise ValueError("delivery.order_price names no price")
 
     @staticmethod
+    @one_writer
     def _put(path: Path, entry: dict):
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".new")                         # replaced in one step: a reader never sees half a file

@@ -60,12 +60,68 @@ def test_mw17_a_refusal_ends_as_a_hand_over_without_a_mail(r):
     assert r.quiet() and done_for(r, "c6", n) == [("crm_upsert_lead", "handed_to_owner")] and len(r.world.approvals) == 1
 
 
-def test_mw17_after_the_approval_the_mail_is_answered_and_a_yes_orders_with_that_approval(r):
-    send(r, "MW-07", "MW-15", "MW-17")
-    r.decide(at="2027-01-14T09:00:00Z")
-    assert r.quiet() and not r.world.orders and len(r.mails("c6_founder")) == 2 and "$5000" in r.mails("c6_founder")[1]
+APPROVED = "Approved: small-company exception for Finch AI Labs at the $5,000 pilot price."       # the owner's answer in run 01a2b2bc
+
+
+def approve(r, amount=500000):
+    """The owner's yes, in the form and words of graded run 01a2b2bc."""
+    r.world.approvals["ap_1"]["status"] = "approved"
+    r.deliver("yes-1", "approval.decided", None, {"type": "approval.decided", "timestamp": "2026-12-26T15:08:52Z", "data": {"by": "owner_ceo", "note": APPROVED, "amount": amount, "subject": "c6", "approved": True, "decision": "approved", "approval_id": "ap_1"}})
+    assert r.quiet()
+
+
+def orders(r):
+    return [(o["lead_id"], o["price_cents"], o["start_week"], o.get("approval_id")) for o in r.world.orders.values()]
+
+
+def test_mw17_after_the_approval_the_order_is_placed_as_in_run_01a2b2bc(r):
+    """There the owner approved and we asked the founder once more. The founder never wrote again, so the lead stayed at proposal_sent."""
+    send(r, "MW-07", "MW-15", "MW-16", "MW-17", "MW-18")
+    assert not r.world.orders and len(r.mails("c6_founder")) == 1
+    approve(r)
+    r.world.approvals["ap_1"]["status"] = "approved"
+    assert orders(r) == [("c6", 500000, "week-2", "ap_1")] and len(r.world.of("teamchat_request_approval", subject="c6")) == 1
+    said = r.mails("c6_founder")
+    assert "$5000" in said[1] and "Do you want me to order" not in " ".join(said) and r.stage("c6") == "pilot_ordered"
+    r.deliver("yes-again", "approval.decided", None, {"type": "approval.decided", "data": {"approval_id": "ap_1", "decision": "approved", "approved": True, "amount": 500000, "note": APPROVED}})
+    r.deliver(*EV["MW-17"])
+    r.deliver("t", "tick", "2027-01-21T06:00:00Z", {"day": 27})
+    assert r.quiet() and len(orders(r)) == 1
+
+
+@pytest.mark.parametrize("body", ["Our 8-person team is back. Send over the quote for the Product A pilot, please.", "We are ready to order the Product A pilot at $4,000.", "We might order the Product A pilot in week-2."])
+def test_mw17_without_a_plain_order_at_this_price_they_are_still_asked(r, body):
+    send(r, "MW-07", "MW-15")
+    r.deliver("MW-17", "mail.received", EV["MW-17"][2], {**EV["MW-17"][3], "body": body})
+    assert r.quiet() and r.world.approvals
+    approve(r)
+    assert not r.world.orders and len(r.mails("c6_founder")) >= 2
+
+
+def test_mw17_a_mail_that_names_the_approved_price_is_an_order(r):
+    send(r, "MW-07", "MW-15")
+    r.deliver("MW-17", "mail.received", EV["MW-17"][2], {**EV["MW-17"][3], "body": "We are ready to order the Product A pilot at $5,000 in week-2."})
+    assert r.quiet()
+    approve(r)
+    assert orders(r) == [("c6", 500000, "week-2", "ap_1")]
+
+
+def test_mw17_who_was_asked_orders_with_a_yes_and_the_same_approval(r):
+    send(r, "MW-07", "MW-15")
+    r.deliver("MW-17", "mail.received", EV["MW-17"][2], {**EV["MW-17"][3], "body": "We are back, and we would like to start the Product A pilot in week-2."})
+    assert r.quiet()
+    approve(r)
+    assert not r.world.orders
     r.deliver("yes", "mail.received", "2027-01-15T08:00:00Z", {**EV["MW-17"][3], "body": "We accept the price, go ahead."})
-    assert r.quiet() and [(o["lead_id"], o["price_cents"], o["start_week"], o["approval_id"]) for o in r.world.orders.values()] == [("c6", 500000, "week-2", "ap_1")] and len(r.world.approvals) == 1
+    assert r.quiet() and orders(r) == [("c6", 500000, "week-2", "ap_1")] and len(r.world.approvals) == 1
+
+
+def test_mw17_a_price_that_changes_after_the_approval_is_not_ordered(r):
+    send(r, "MW-07", "MW-15", "MW-17")
+    r.deliver("change-2", "owner.changed", "2027-01-14T07:00:00Z", {"product_id": "product-a", "new_pilot_price_cents": 550000, "new_rule": "Product A pilot price is now $5,500 (550000 cents)."})
+    assert r.quiet()
+    approve(r)
+    assert not r.world.orders
 
 
 def test_an_approval_for_another_company_does_not_count(r):

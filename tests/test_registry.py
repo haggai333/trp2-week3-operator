@@ -60,3 +60,12 @@ def test_every_claim_file_exists_at_the_week2_commit():
 def test_offer_doc_matches_the_registry():
     from opagent.offer_doc import render
     assert (ROOT / "OFFER.md").read_text() == render(Registry())
+
+
+def test_two_writers_at_once_lose_no_change_and_do_not_fail(base):
+    from concurrent.futures import ThreadPoolExecutor
+    r = Registry(base)
+    before = r.products()["support-desk"]["price_version"]
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda usd: r.change(prices={"support-desk": {"pilot": usd}}), range(100, 140)))
+    assert r.products()["support-desk"]["price_version"] == before + 40
